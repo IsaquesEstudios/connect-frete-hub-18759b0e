@@ -570,7 +570,8 @@ class SupabaseRepository implements Repository {
     // a leitura passa pela server function com validação de equipe.
     try {
       const { listStaffTagData } = await import("./tags.functions");
-      const data = await listStaffTagData();
+      const { data: sess } = await supabase.auth.getSession();
+      const data = await listStaffTagData({ data: { accessToken: sess.session?.access_token } });
       this.convTags = data.convTags;
       this.broadcasts = (data.broadcasts as BroadcastRow[]).map(mapBroadcast);
       this.persistCache();
@@ -645,7 +646,8 @@ class SupabaseRepository implements Repository {
     // Histórico de envios também é lido pela server function (RLS de equipe).
     try {
       const { listStaffTagData } = await import("./tags.functions");
-      const data = await listStaffTagData();
+      const { data: sess } = await supabase.auth.getSession();
+      const data = await listStaffTagData({ data: { accessToken: sess.session?.access_token } });
       this.convTags = data.convTags;
       this.broadcasts = (data.broadcasts as BroadcastRow[]).map(mapBroadcast);
       this.persistCache();
@@ -1460,7 +1462,10 @@ class SupabaseRepository implements Repository {
 
       const validTagIds = uniqueTagIds.filter((tagId) => this.tags.some((t) => t.id === tagId));
       const { saveConversationTags } = await import("./tags.functions");
-      await saveConversationTags({ data: { conversationId, tagIds: validTagIds } });
+      const { data: sess } = await supabase.auth.getSession();
+      await saveConversationTags({
+        data: { conversationId, tagIds: validTagIds, accessToken: sess.session?.access_token },
+      });
 
     })().catch((error) => {
       this.convTags = prevConv;
@@ -1485,10 +1490,14 @@ class SupabaseRepository implements Repository {
     body,
     audience,
     fromUserId,
+    onProgress,
+    onDone,
   }: {
     body: string;
     audience: BroadcastAudience;
     fromUserId: string;
+    onProgress?: (sent: number, total: number) => void;
+    onDone?: (failed: number, total: number) => void;
   }): BroadcastMessage {
     const recipients = this.resolveBroadcastRecipients(audience);
     const now = Date.now();
@@ -1536,7 +1545,9 @@ class SupabaseRepository implements Repository {
             if (!this.messages.find((x) => x.id === m.id)) this.messages.push(m);
           }
           this.notify();
+          onProgress?.(Math.min(i + CHUNK, rows.length), rows.length);
         }
+        onDone?.(failed, rows.length);
         if (failed > 0) {
           reportError(
             `Não foi possível enviar a mensagem em massa para ${failed} de ${rows.length} contato(s)`,
@@ -1544,7 +1555,9 @@ class SupabaseRepository implements Repository {
           );
         }
       });
-      void this.broadcastQueue.catch(() => undefined);
+      void this.broadcastQueue.catch(() => onDone?.(rows.length, rows.length));
+    } else {
+      onDone?.(0, 0);
     }
     const record: BroadcastMessage = {
       id: `tmp_${now}`,

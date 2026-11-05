@@ -68,6 +68,7 @@ export function BroadcastDialog({
   const [kind, setKind] = useState<AudienceKind>("all");
   const [tagId, setTagId] = useState<string>("");
   const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
   const [attachments, setAttachments] = useState<string[]>([]); // até 10, na ordem de envio
   const [uploading, setUploading] = useState(false);
   const [tab, setTab] = useState<"compose" | "history">("compose");
@@ -225,14 +226,38 @@ export function BroadcastDialog({
     if (text.trim()) bodies.push(text.trim());
     if (bodies.length === 0) return;
 
-    for (const body of bodies) {
-      repo.sendBroadcast({ body, audience, fromUserId: adminId });
-    }
-    toast.success(
-      `${bodies.length} mensagem(ns) enviada(s) para ${recipients.length} usuário(s).`,
-    );
-    setText("");
-    setAttachments([]);
+    // O texto só é limpo quando todos os lotes terminam; até lá mostramos o progresso.
+    const total = recipients.length;
+    let finished = 0;
+    let failedTotal = 0;
+    const toastId = toast.loading(`Enviando para ${total} usuário(s)...`);
+    setSending(true);
+    bodies.forEach((body, idx) => {
+      repo.sendBroadcast({
+        body,
+        audience,
+        fromUserId: adminId,
+        onProgress: (sent, t) => {
+          toast.loading(
+            `Enviando mensagem ${idx + 1} de ${bodies.length}: ${sent} de ${t} contato(s)...`,
+            { id: toastId },
+          );
+        },
+        onDone: (failed) => {
+          failedTotal += failed;
+          finished += 1;
+          if (finished < bodies.length) return;
+          setSending(false);
+          if (failedTotal > 0) {
+            toast.error(`Envio concluído com ${failedTotal} falha(s). O texto foi mantido.`, { id: toastId });
+            return;
+          }
+          toast.success(`${bodies.length} mensagem(ns) enviada(s) para ${total} usuário(s).`, { id: toastId });
+          setText("");
+          setAttachments([]);
+        },
+      });
+    });
     setTab("history");
   };
 
@@ -240,7 +265,8 @@ export function BroadcastDialog({
     (attachments.length > 0 || !!text.trim()) &&
     recipients.length > 0 &&
     !recording &&
-    !uploading;
+    !uploading &&
+    !sending;
   const attachFull = attachments.length >= MAX_ATTACHMENTS;
 
   return (

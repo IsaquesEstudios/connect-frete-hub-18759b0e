@@ -53,7 +53,13 @@ export interface Repository {
   setConversationTags(conversationId: string, tagIds: string[]): void;
   // broadcasts
   resolveBroadcastRecipients(audience: BroadcastAudience): User[];
-  sendBroadcast(input: { body: string; audience: BroadcastAudience; fromUserId: string }): BroadcastMessage;
+  sendBroadcast(input: {
+    body: string;
+    audience: BroadcastAudience;
+    fromUserId: string;
+    onProgress?: (sent: number, total: number) => void;
+    onDone?: (failed: number, total: number) => void;
+  }): BroadcastMessage;
   listBroadcasts(): BroadcastMessage[];
   // presence / typing (ephemeral)
   setPresence(userId: string, online: boolean): void;

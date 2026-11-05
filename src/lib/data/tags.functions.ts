@@ -71,33 +71,41 @@ async function requireStaff(key: string, fallbackToken?: string): Promise<StaffP
   return profile;
 }
 
-export const listStaffTagData = createServerFn({ method: "GET" }).handler(async () => {
+export const listStaffTagData = createServerFn({ method: "POST" })
+  .inputValidator((data) =>
+    z.object({ accessToken: z.string().optional() }).optional().parse(data),
+  )
+  .handler(async ({ data }) => {
   const empty = { convTags: [] as Array<{ conversationId: string; tagId: string }>, broadcasts: [] as BroadcastRecord[] };
   const key = serviceKey();
   // Leitura opcional: sem sessão válida ou sem permissão de equipe apenas
   // devolvemos vazio — lançar aqui derruba a página com erro de runtime.
   try {
-    await requireStaff(key);
+    await requireStaff(key, data?.accessToken);
   } catch {
     return empty;
   }
 
+  // O banco devolve no máximo 1000 linhas por consulta: paginamos para que
+  // nenhuma etiqueta além da milésima seja cortada.
+  const broadcastPromise = fetch(
+    `${EXT_SUPABASE_URL}/rest/v1/broadcast_messages?select=id,body,audience,tag_id,sent_at,recipient_count&order=sent_at.desc&limit=100`,
+    { headers: apiHeaders(key) },
+  ).catch(() => null);
 
-  // select=* + 500 linhas com corpo pesado (imagens em base64) estourava o
-  // statement timeout do Postgres. Pedimos só as colunas usadas e menos linhas,
-  // e o histórico é opcional: se falhar, a página continua funcionando.
-  const [tagsRes, broadcastRes] = await Promise.all([
-    fetch(`${EXT_SUPABASE_URL}/rest/v1/conversation_tags?select=conversation_id,tag_id`, {
-      headers: apiHeaders(key),
-    }),
-    fetch(
-      `${EXT_SUPABASE_URL}/rest/v1/broadcast_messages?select=id,body,audience,tag_id,sent_at,recipient_count&order=sent_at.desc&limit=100`,
-      { headers: apiHeaders(key) },
-    ).catch(() => null),
-  ]);
-  if (!tagsRes.ok) throw new Error(`Não foi possível carregar as etiquetas. ${await readError(tagsRes)}`.trim());
-
-  const convTags = (await tagsRes.json()) as Array<{ conversation_id: string; tag_id: string }>;
+  const PAGE = 1000;
+  const convTags: Array<{ conversation_id: string; tag_id: string }> = [];
+  for (let from = 0; from < 200000; from += PAGE) {
+    const res = await fetch(
+      `${EXT_SUPABASE_URL}/rest/v1/conversation_tags?select=conversation_id,tag_id&order=conversation_id.asc,tag_id.asc`,
+      { headers: { ...apiHeaders(key), Range: `${from}-${from + PAGE - 1}`, "Range-Unit": "items" } },
+    );
+    if (!res.ok) throw new Error(`Não foi possível carregar as etiquetas. ${await readError(res)}`.trim());
+    const page = (await res.json()) as Array<{ conversation_id: string; tag_id: string }>;
+    convTags.push(...page);
+    if (page.length < PAGE) break;
+  }
+  const broadcastRes = await broadcastPromise;
   const broadcasts =
     broadcastRes && broadcastRes.ok ? ((await broadcastRes.json()) as BroadcastRecord[]) : [];
 
@@ -113,12 +121,13 @@ export const saveConversationTags = createServerFn({ method: "POST" })
       .object({
         conversationId: z.string().min(1),
         tagIds: z.array(z.string().uuid()).max(50),
+        accessToken: z.string().optional(),
       })
       .parse(data),
   )
   .handler(async ({ data }) => {
     const key = serviceKey();
-    await requireStaff(key);
+    await requireStaff(key, data.accessToken);
 
     const del = await fetch(
       `${EXT_SUPABASE_URL}/rest/v1/conversation_tags?conversation_id=eq.${encodeURIComponent(data.conversationId)}`,
