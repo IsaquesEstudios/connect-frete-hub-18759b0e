@@ -63,10 +63,24 @@
   --color-driver: hsl(var(--driver));
   --color-collaborator: hsl(var(--collaborator));
   --color-chat-bg: var(--chat-bg);
+  --color-delivery-all: var(--delivery-all);
+  --color-delivery-active: var(--delivery-active);
+  --color-delivery-inactive: var(--delivery-inactive);
+  --color-delivery-select: var(--delivery-select);
+  --color-delivery-clear: var(--delivery-clear);
+  --color-delivery-action-foreground: var(--delivery-action-foreground);
+  --color-delivery-warning-foreground: var(--delivery-warning-foreground);
 }
 
 :root {
   --radius: 0.625rem;
+  --delivery-all: oklch(0.48 0.08 208);
+  --delivery-active: oklch(0.51 0.15 148);
+  --delivery-inactive: oklch(0.86 0.17 90);
+  --delivery-select: oklch(0.53 0.21 256);
+  --delivery-clear: oklch(0.53 0.20 22);
+  --delivery-action-foreground: oklch(0.99 0 0);
+  --delivery-warning-foreground: oklch(0.28 0.04 80);
   /* SV Logística brand — light theme (white background) */
   --background: oklch(0.99 0 0);
   --foreground: oklch(0.2 0 0);

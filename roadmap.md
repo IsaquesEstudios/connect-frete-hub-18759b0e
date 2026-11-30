@@ -1,4 +1,5 @@
 # Entregas
+- [x] Ajustar os cinco botões à ordem, cores e disposição horizontal da imagem enviada.
 - [x] Adicionar filtros Todos, Ativos e Inativos para o administrador.
 - [x] Adicionar seleção individual, Marcar todos e Desmarcar todos.
 - [x] Permitir ao administrador desativar e reativar uma entrega (código e testes prontos).

@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { CheckSquare, Copy, FileDown, FileSpreadsheet, Pencil, Plus, RefreshCw, Square, Trash2 } from "lucide-react";
+import { Copy, FileDown, FileSpreadsheet, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { canManageEntregaStatus, matchesEntregaStatus, selectVisibleEntregas, type EntregaStatusFilter } from "@/lib/entregas-status";
 import { Input } from "@/components/ui/input";
@@ -190,22 +190,6 @@ function EntregasPage() {
 
       <aside className="space-y-3 rounded-xl border border-border bg-card p-4 lg:sticky lg:top-4 lg:self-start">
         <h2 className="font-semibold">Filtros</h2>
-        {managesStatus && (
-          <div className="space-y-2">
-            <div className="flex flex-wrap gap-1" role="group" aria-label="Situação das entregas">
-              {([ ["todos", "TODOS"], ["ativos", "ATIVOS"], ["inativos", "INATIVOS"] ] as const).map(([value, label]) => (
-                <Button key={value} size="sm" variant={status === value ? "default" : "outline"} aria-pressed={status === value} onClick={() => setStatus(value)}>{label}</Button>
-              ))}
-            </div>
-            <Button variant="outline" size="sm" className="w-full" disabled={!filtered.length} onClick={() => setSelected((prev) => selectVisibleEntregas(prev, filtered.map((r) => r.id), true))}>
-              <CheckSquare className="mr-2 h-4 w-4" /> MARCAR TODOS
-            </Button>
-            <Button variant="outline" size="sm" className="w-full" disabled={!selected.length} onClick={() => setSelected((prev) => selectVisibleEntregas(prev, filtered.map((r) => r.id), false))}>
-              <Square className="mr-2 h-4 w-4" /> DESMARCAR TODOS
-            </Button>
-            <p className="text-sm text-muted-foreground">{filtered.filter((r) => selected.includes(r.id)).length} selecionada(s)</p>
-          </div>
-        )}
         <div className="space-y-1">
           <Label htmlFor="f-busca">Buscar</Label>
           <Input id="f-busca" placeholder="Qualquer dado da entrega" value={filters.busca} onChange={set("busca")} />
@@ -277,6 +261,27 @@ function EntregasPage() {
             )}
           </div>
         </div>
+
+        {managesStatus && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Situação e seleção das entregas">
+              {([
+                ["todos", "Todos", "bg-delivery-all hover:bg-delivery-all/90 text-delivery-action-foreground"],
+                ["ativos", "Ativos", "bg-delivery-active hover:bg-delivery-active/90 text-delivery-action-foreground"],
+                ["inativos", "Inativos", "bg-delivery-inactive hover:bg-delivery-inactive/90 text-delivery-warning-foreground"],
+              ] as const).map(([value, label, color]) => (
+                <Button key={value} size="sm" className={`h-8 min-w-20 rounded-sm px-4 ${color} ${status === value ? "ring-2 ring-ring ring-offset-2 ring-offset-background" : ""}`} aria-pressed={status === value} onClick={() => setStatus(value)}>{label}</Button>
+              ))}
+              <Button size="sm" className="h-8 rounded-sm bg-delivery-select px-4 text-delivery-action-foreground hover:bg-delivery-select/90" disabled={!filtered.length} onClick={() => setSelected((prev) => selectVisibleEntregas(prev, filtered.map((r) => r.id), true))}>
+                Marcar Todos
+              </Button>
+              <Button size="sm" className="h-8 rounded-sm bg-delivery-clear px-4 text-delivery-action-foreground hover:bg-delivery-clear/90" disabled={!selected.length} onClick={() => setSelected((prev) => selectVisibleEntregas(prev, filtered.map((r) => r.id), false))}>
+                Desmarcar Todos
+              </Button>
+            </div>
+            <p className="text-sm text-muted-foreground">{filtered.filter((r) => selected.includes(r.id)).length} selecionada(s)</p>
+          </div>
+        )}
 
         {loading ? (
           <p className="text-muted-foreground">Carregando…</p>
