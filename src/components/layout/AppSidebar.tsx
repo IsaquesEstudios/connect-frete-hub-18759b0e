@@ -1,5 +1,5 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { BarChart3, Home, LogOut, MessageCirclePlus, MessageSquareText, Package, Settings, Truck, User as UserIcon, Users } from "lucide-react";
+import { BarChart3, ClipboardList, Home, LogOut, MessageCirclePlus, MessageSquareText, Package, Settings, Truck, User as UserIcon, Users } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -33,6 +33,7 @@ export function AppSidebar({ user }: { user: User }) {
   const items = [
     { title: "Início", url: home, icon: Home },
     { title: "Mensagens rápidas", url: "/mensagens-rapidas", icon: MessageSquareText },
+    { title: "Entregas", url: "/entregas", icon: ClipboardList },
     ...(user.type === "admin"
       ? [
           { title: "Motoristas disponíveis", url: "/motorista/disponivel", icon: Truck },

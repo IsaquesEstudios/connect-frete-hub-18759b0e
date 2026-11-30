@@ -19,6 +19,7 @@ import { Route as AppAdminRouteImport } from './routes/_app/admin'
 import { Route as AppColaboradorRouteImport } from './routes/_app/colaborador'
 import { Route as AppConfiguracoesRouteImport } from './routes/_app/configuracoes'
 import { Route as AppEmpresaRouteImport } from './routes/_app/empresa'
+import { Route as AppEntregasRouteImport } from './routes/_app/entregas'
 import { Route as AppLeadsRouteImport } from './routes/_app/leads'
 import { Route as AppMensagensRapidasRouteImport } from './routes/_app/mensagens-rapidas'
 import { Route as AppMetricasRouteImport } from './routes/_app/metricas'
@@ -81,6 +82,11 @@ const AppConfiguracoesRoute = AppConfiguracoesRouteImport.update({
 const AppEmpresaRoute = AppEmpresaRouteImport.update({
   id: '/empresa',
   path: '/empresa',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppEntregasRoute = AppEntregasRouteImport.update({
+  id: '/entregas',
+  path: '/entregas',
   getParentRoute: () => AppRouteRoute,
 } as any)
 const AppLeadsRoute = AppLeadsRouteImport.update({
@@ -170,6 +176,7 @@ export interface FileRoutesByFullPath {
   '/colaborador': typeof AppColaboradorRoute
   '/configuracoes': typeof AppConfiguracoesRoute
   '/empresa': typeof AppEmpresaRoute
+  '/entregas': typeof AppEntregasRoute
   '/leads': typeof AppLeadsRoute
   '/mensagens-rapidas': typeof AppMensagensRapidasRoute
   '/metricas': typeof AppMetricasRoute
@@ -194,6 +201,7 @@ export interface FileRoutesByTo {
   '/colaborador': typeof AppColaboradorRoute
   '/configuracoes': typeof AppConfiguracoesRoute
   '/empresa': typeof AppEmpresaRoute
+  '/entregas': typeof AppEntregasRoute
   '/leads': typeof AppLeadsRoute
   '/mensagens-rapidas': typeof AppMensagensRapidasRoute
   '/metricas': typeof AppMetricasRoute
@@ -222,6 +230,7 @@ export interface FileRoutesById {
   '/_app/colaborador': typeof AppColaboradorRoute
   '/_app/configuracoes': typeof AppConfiguracoesRoute
   '/_app/empresa': typeof AppEmpresaRoute
+  '/_app/entregas': typeof AppEntregasRoute
   '/_app/leads': typeof AppLeadsRoute
   '/_app/mensagens-rapidas': typeof AppMensagensRapidasRoute
   '/_app/metricas': typeof AppMetricasRoute
@@ -249,6 +258,7 @@ export interface FileRouteTypes {
     | '/colaborador'
     | '/configuracoes'
     | '/empresa'
+    | '/entregas'
     | '/leads'
     | '/mensagens-rapidas'
     | '/metricas'
@@ -273,6 +283,7 @@ export interface FileRouteTypes {
     | '/colaborador'
     | '/configuracoes'
     | '/empresa'
+    | '/entregas'
     | '/leads'
     | '/mensagens-rapidas'
     | '/metricas'
@@ -300,6 +311,7 @@ export interface FileRouteTypes {
     | '/_app/colaborador'
     | '/_app/configuracoes'
     | '/_app/empresa'
+    | '/_app/entregas'
     | '/_app/leads'
     | '/_app/mensagens-rapidas'
     | '/_app/metricas'
@@ -400,6 +412,13 @@ declare module '@tanstack/react-router' {
       path: '/empresa'
       fullPath: '/empresa'
       preLoaderRoute: typeof AppEmpresaRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/entregas': {
+      id: '/_app/entregas'
+      path: '/entregas'
+      fullPath: '/entregas'
+      preLoaderRoute: typeof AppEntregasRouteImport
       parentRoute: typeof AppRouteRoute
     }
     '/_app/leads': {
@@ -515,6 +534,7 @@ interface AppRouteRouteChildren {
   AppColaboradorRoute: typeof AppColaboradorRoute
   AppConfiguracoesRoute: typeof AppConfiguracoesRoute
   AppEmpresaRoute: typeof AppEmpresaRoute
+  AppEntregasRoute: typeof AppEntregasRoute
   AppLeadsRoute: typeof AppLeadsRoute
   AppMensagensRapidasRoute: typeof AppMensagensRapidasRoute
   AppMetricasRoute: typeof AppMetricasRoute
@@ -528,6 +548,7 @@ const AppRouteRouteChildren: AppRouteRouteChildren = {
   AppColaboradorRoute: AppColaboradorRoute,
   AppConfiguracoesRoute: AppConfiguracoesRoute,
   AppEmpresaRoute: AppEmpresaRoute,
+  AppEntregasRoute: AppEntregasRoute,
   AppLeadsRoute: AppLeadsRoute,
   AppMensagensRapidasRoute: AppMensagensRapidasRoute,
   AppMetricasRoute: AppMetricasRoute,

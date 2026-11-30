@@ -1,0 +1,128 @@
+import { createServerFn } from "@tanstack/react-start";
+import { getRequest } from "@tanstack/react-start/server";
+import { z } from "zod";
+import { EXT_SUPABASE_URL } from "@/integrations/supabase/external-config";
+
+export type Entrega = {
+  id: string;
+  estado_origem: string;
+  cidade_origem: string;
+  estado_destino: string;
+  cidade_destino: string;
+  veiculo: string;
+  carroceria: string;
+  codigo: string;
+  created_at: string;
+};
+
+const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
+
+function serviceKey(): string {
+  const key = process.env.EXT_SUPABASE_SERVICE_ROLE_KEY;
+  if (!key) throw new Error("Configuração do servidor ausente: EXT_SUPABASE_SERVICE_ROLE_KEY.");
+  return key;
+}
+
+function headers(key: string): Record<string, string> {
+  return { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
+}
+
+async function readError(res: Response): Promise<string> {
+  const text = await res.text().catch(() => "");
+  try {
+    const p = JSON.parse(text) as { message?: string };
+    return p.message ?? text;
+  } catch {
+    return text || `Erro ${res.status}`;
+  }
+}
+
+async function requireUser(key: string, fallbackToken?: string): Promise<{ type: string }> {
+  const authHeader = getRequest()?.headers.get("authorization") ?? "";
+  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : (fallbackToken ?? "");
+  if (!token) throw new Error("Sessão inválida. Faça login novamente.");
+  const userRes = await fetch(`${EXT_SUPABASE_URL}/auth/v1/user`, {
+    headers: { apikey: key, Authorization: `Bearer ${token}` },
+  });
+  if (!userRes.ok) throw new Error("Sessão inválida. Faça login novamente.");
+  const authUser = (await userRes.json()) as { id?: string };
+  if (!authUser.id) throw new Error("Sessão inválida. Faça login novamente.");
+  const res = await fetch(
+    `${EXT_SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(authUser.id)}&select=type,active&limit=1`,
+    { headers: headers(key) },
+  );
+  const rows = res.ok ? ((await res.json()) as { type: string; active: boolean | null }[]) : [];
+  const p = rows[0];
+  if (!p) throw new Error("Perfil do usuário não encontrado.");
+  if (p.active === false) throw new Error("Sua conta está desativada.");
+  return { type: p.type };
+}
+
+async function requireAdmin(key: string, token?: string) {
+  const p = await requireUser(key, token);
+  if (p.type !== "admin") throw new Error("Apenas o administrador pode cadastrar ou alterar entregas.");
+}
+
+const field = (max: number) => z.string().trim().min(1, "Preencha todos os campos.").max(max);
+const entregaSchema = z.object({
+  estado_origem: field(60),
+  cidade_origem: field(120),
+  estado_destino: field(60),
+  cidade_destino: field(120),
+  veiculo: field(120),
+  carroceria: field(120),
+  codigo: field(60),
+});
+
+export const listEntregas = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ accessToken: z.string().optional() }).parse(d))
+  .handler(async ({ data }) => {
+    const key = serviceKey();
+    await requireUser(key, data.accessToken);
+    const since = new Date(Date.now() - TWO_DAYS_MS).toISOString();
+    const res = await fetch(
+      `${EXT_SUPABASE_URL}/rest/v1/entregas?select=*&created_at=gte.${encodeURIComponent(since)}&order=created_at.desc&limit=1000`,
+      { headers: headers(key) },
+    );
+    if (!res.ok) throw new Error(`Não foi possível carregar as entregas. ${await readError(res)}`);
+    return (await res.json()) as Entrega[];
+  });
+
+export const saveEntrega = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    z.object({ accessToken: z.string().optional(), id: z.string().uuid().optional(), entrega: entregaSchema }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const key = serviceKey();
+    await requireAdmin(key, data.accessToken);
+    // Limpa as entregas vencidas (mais de 2 dias).
+    const since = new Date(Date.now() - TWO_DAYS_MS).toISOString();
+    await fetch(`${EXT_SUPABASE_URL}/rest/v1/entregas?created_at=lt.${encodeURIComponent(since)}`, {
+      method: "DELETE",
+      headers: headers(key),
+    }).catch(() => undefined);
+    const url = data.id
+      ? `${EXT_SUPABASE_URL}/rest/v1/entregas?id=eq.${data.id}`
+      : `${EXT_SUPABASE_URL}/rest/v1/entregas`;
+    const res = await fetch(url, {
+      method: data.id ? "PATCH" : "POST",
+      headers: { ...headers(key), Prefer: "return=representation" },
+      body: JSON.stringify(data.entrega),
+    });
+    if (!res.ok) throw new Error(`Não foi possível salvar a entrega. ${await readError(res)}`);
+    const rows = (await res.json()) as Entrega[];
+    return rows[0] ?? null;
+  });
+
+export const deleteEntrega = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ accessToken: z.string().optional(), id: z.string().uuid() }).parse(d))
+  .handler(async ({ data }) => {
+    const key = serviceKey();
+    await requireAdmin(key, data.accessToken);
+    const res = await fetch(`${EXT_SUPABASE_URL}/rest/v1/entregas?id=eq.${data.id}`, {
+      method: "DELETE",
+      headers: headers(key),
+    });
+    if (!res.ok) throw new Error(`Não foi possível excluir. ${await readError(res)}`);
+    return { ok: true };
+  });
