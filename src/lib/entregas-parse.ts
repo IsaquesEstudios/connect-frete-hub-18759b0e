@@ -1,4 +1,4 @@
-// Lê o texto colado no formato "CAMPO: valor" e devolve os campos da entrega.
+// Lê o texto colado ("CAMPO: valor" ou "CAMPO - valor", em qualquer ordem) e devolve os campos da entrega.
 export type EntregaFields = {
   estado_origem: string;
   cidade_origem: string;
@@ -7,6 +7,10 @@ export type EntregaFields = {
   veiculo: string;
   carroceria: string;
   codigo: string;
+  valor: string;
+  forma_pagamento: string;
+  peso: string;
+  material: string;
 };
 
 export const EMPTY_ENTREGA: EntregaFields = {
@@ -17,44 +21,77 @@ export const EMPTY_ENTREGA: EntregaFields = {
   veiculo: "",
   carroceria: "",
   codigo: "",
+  valor: "",
+  forma_pagamento: "",
+  peso: "",
+  material: "",
 };
+
+/** Campos que podem ficar vazios ao salvar. */
+export const OPTIONAL_FIELDS: Array<keyof EntregaFields> = ["valor", "forma_pagamento", "peso", "material"];
+
+/** Gera um código de cliente no formato TT0000. */
+export function gerarCodigo(): string {
+  return `TT${Math.floor(1000 + Math.random() * 9000)}`;
+}
 
 const norm = (s: string) =>
   s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
 
-const LABELS: Array<[string, keyof EntregaFields]> = [
-  ["ESTADO DE ORIGEM", "estado_origem"],
-  ["CIDADE DE ORIGEM", "cidade_origem"],
-  ["ESTADO DE DESTINO", "estado_destino"],
-  ["CIDADE DE DESTINO", "cidade_destino"],
-  ["VEICULO", "veiculo"],
-  ["CARROCERIA", "carroceria"],
-  ["CODIGO", "codigo"],
-];
+type Target = keyof EntregaFields | "origem" | "destino";
+
+function targetFor(label: string): Target | null {
+  const has = (w: string) => label.includes(w);
+  if (has("ORIGEM")) return has("ESTADO") || label === "UF ORIGEM" ? "estado_origem" : has("CIDADE") ? "cidade_origem" : "origem";
+  if (has("DESTINO")) return has("ESTADO") || label === "UF DESTINO" ? "estado_destino" : has("CIDADE") ? "cidade_destino" : "destino";
+  if (has("CARROCERIA")) return "carroceria";
+  if (has("VEICULO")) return "veiculo";
+  if (has("PESO")) return "peso";
+  if (has("PAGAMENTO")) return "forma_pagamento";
+  if (has("VALOR") || has("FRETE")) return "valor";
+  if (has("MATERIAL") || has("MERCADORIA") || has("PRODUTO") || has("CARGA")) return "material";
+  if (has("COD")) return "codigo";
+  return null;
+}
+
+/** "ARARIPINA-PE", "Araripina/PE" ou "Araripina PE" → cidade + UF. */
+function splitCidadeUf(v: string): { cidade: string; uf: string } {
+  const m = v.match(/^(.*?)\s*[-/,–]?\s*\b([A-Za-z]{2})$/);
+  if (m && m[1].trim()) return { cidade: m[1].trim(), uf: m[2].toUpperCase() };
+  return { cidade: v.trim(), uf: "" };
+}
 
 export function parseEntregaText(text: string): Partial<EntregaFields> {
   const out: Partial<EntregaFields> = {};
   for (const raw of text.split(/\r?\n/)) {
-    const idx = raw.indexOf(":");
-    if (idx < 0) continue;
-    const label = norm(raw.slice(0, idx).replace(/[*_]/g, ""));
-    const value = raw.slice(idx + 1).replace(/[*_]/g, "").trim();
-    const hit = LABELS.find(([l]) => label === l || label.endsWith(l));
-    if (hit && value && !/^selecionar\.*$/i.test(value) && !/^digite o c[oó]digo\.?$/i.test(value)) {
-      out[hit[1]] = value;
+    const line = raw.replace(/[*_]/g, "").trim();
+    const m = line.match(/^(.+?)\s*(?::|=|\s[-–]\s|[-–](?=\s))\s*(.+)$/) ?? line.match(/^(.+?)\s*[:\-–=]\s*(.+)$/);
+    if (!m) continue;
+    const target = targetFor(norm(m[1]));
+    const value = m[2].trim();
+    if (!target || !value || /^selecionar\.*$/i.test(value) || /^digite o c[oó]digo\.?$/i.test(value)) continue;
+    if (target === "origem" || target === "destino") {
+      const { cidade, uf } = splitCidadeUf(value);
+      out[target === "origem" ? "cidade_origem" : "cidade_destino"] = cidade;
+      if (uf) out[target === "origem" ? "estado_origem" : "estado_destino"] = uf;
+    } else {
+      out[target] = value;
     }
   }
   return out;
 }
 
 export function entregaText(e: EntregaFields): string {
+  const v = (s: string | null | undefined) => (s && s.trim()) || "Não informado";
   return [
-    `ESTADO DE ORIGEM: ${e.estado_origem}`,
-    `CIDADE DE ORIGEM: ${e.cidade_origem}`,
-    `ESTADO DE DESTINO: ${e.estado_destino}`,
-    `CIDADE DE DESTINO: ${e.cidade_destino}`,
-    `VEÍCULO: ${e.veiculo}`,
-    `CARROCERIA: ${e.carroceria}`,
-    `CÓDIGO: ${e.codigo}`,
+    `CÓDIGO CLIENTE - ${v(e.codigo)}`,
+    `ORIGEM - ${e.cidade_origem}-${e.estado_origem}`,
+    `DESTINO - ${e.cidade_destino}-${e.estado_destino}`,
+    `VALOR - ${v(e.valor)}`,
+    `FORMA DE PAGAMENTO - ${v(e.forma_pagamento)}`,
+    `TIPO DE VEÍCULO - ${v(e.veiculo)}`,
+    `TIPO DE CARROCERIA - ${v(e.carroceria)}`,
+    `PESO SUPORTADO - ${v(e.peso)}`,
+    `MATERIAL - ${v(e.material)}`,
   ].join("\n");
 }

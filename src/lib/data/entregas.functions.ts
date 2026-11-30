@@ -12,6 +12,10 @@ export type Entrega = {
   veiculo: string;
   carroceria: string;
   codigo: string;
+  valor: string;
+  forma_pagamento: string;
+  peso: string;
+  material: string;
   created_at: string;
 };
 
@@ -72,6 +76,10 @@ const entregaSchema = z.object({
   veiculo: field(120),
   carroceria: field(120),
   codigo: field(60),
+  valor: z.string().trim().max(200).default(""),
+  forma_pagamento: z.string().trim().max(200).default(""),
+  peso: z.string().trim().max(120).default(""),
+  material: z.string().trim().max(300).default(""),
 });
 
 export const listEntregas = createServerFn({ method: "POST" })

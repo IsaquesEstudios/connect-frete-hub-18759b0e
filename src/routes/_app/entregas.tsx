@@ -23,7 +23,9 @@ import {
 } from "@/lib/data/entregas.functions";
 import {
   EMPTY_ENTREGA,
+  OPTIONAL_FIELDS,
   entregaText,
+  gerarCodigo,
   parseEntregaText,
   type EntregaFields,
 } from "@/lib/entregas-parse";
@@ -143,8 +145,8 @@ function EntregasPage() {
     }
   };
 
-  const header = ["Estado origem", "Cidade origem", "Estado destino", "Cidade destino", "Veículo", "Carroceria", "Código", "Cadastro"];
-  const toRow = (r: Entrega) => [r.estado_origem, r.cidade_origem, r.estado_destino, r.cidade_destino, r.veiculo, r.carroceria, r.codigo, fmt(r.created_at)];
+  const header = ["Código", "Estado origem", "Cidade origem", "Estado destino", "Cidade destino", "Valor", "Forma de pagamento", "Veículo", "Carroceria", "Peso suportado", "Material", "Cadastro"];
+  const toRow = (r: Entrega) => [r.codigo, r.estado_origem, r.cidade_origem, r.estado_destino, r.cidade_destino, r.valor ?? "", r.forma_pagamento ?? "", r.veiculo, r.carroceria, r.peso ?? "", r.material ?? "", fmt(r.created_at)];
 
   const exportCsv = () => {
     const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
@@ -239,7 +241,7 @@ function EntregasPage() {
                 <Button variant="outline" size="sm" onClick={() => void exportPdf()}>
                   <FileDown className="mr-2 h-4 w-4" /> PDF
                 </Button>
-                <Button size="sm" onClick={() => setEditing({ fields: { ...EMPTY_ENTREGA } })}>
+                <Button size="sm" onClick={() => setEditing({ fields: { ...EMPTY_ENTREGA, codigo: gerarCodigo() } })}>
                   <Plus className="mr-2 h-4 w-4" /> Cadastrar frete
                 </Button>
               </>
@@ -267,12 +269,16 @@ function EntregasPage() {
                 </div>
                 <p className="text-sm"><span className="text-muted-foreground">Veículo:</span> {r.veiculo}</p>
                 <p className="text-sm"><span className="text-muted-foreground">Carroceria:</span> {r.carroceria}</p>
+                {r.peso && <p className="text-sm"><span className="text-muted-foreground">Peso suportado:</span> {r.peso}</p>}
+                {r.material && <p className="text-sm"><span className="text-muted-foreground">Material:</span> {r.material}</p>}
+                {r.valor && <p className="text-sm"><span className="text-muted-foreground">Valor:</span> {r.valor}</p>}
+                {r.forma_pagamento && <p className="text-sm"><span className="text-muted-foreground">Pagamento:</span> {r.forma_pagamento}</p>}
                 {isAdmin && (
                   <div className="flex gap-1 pt-1">
                     <Button size="icon" variant="ghost" title="Copiar dados" onClick={() => copy(entregaText(r))}>
                       <Copy className="h-4 w-4" />
                     </Button>
-                    <Button size="icon" variant="ghost" title="Editar" onClick={() => setEditing({ id: r.id, fields: { ...r } })}>
+                    <Button size="icon" variant="ghost" title="Editar" onClick={() => setEditing({ id: r.id, fields: { ...EMPTY_ENTREGA, ...Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v ?? ""])) } as EntregaFields })}>
                       <Pencil className="h-4 w-4" />
                     </Button>
                     <Button size="icon" variant="ghost" title="Excluir" onClick={() => void remove(r)}>
@@ -338,9 +344,14 @@ function EntregaDialog({
   };
 
   const save = async () => {
-    const fields = { ...f, estado_origem: ufCode(f.estado_origem), estado_destino: ufCode(f.estado_destino) };
-    if (Object.values(fields).some((v) => !v.trim())) {
-      toast.error("Preencha todos os campos.");
+    const fields = {
+      ...f,
+      codigo: f.codigo.trim() || gerarCodigo(),
+      estado_origem: ufCode(f.estado_origem),
+      estado_destino: ufCode(f.estado_destino),
+    };
+    if ((Object.keys(fields) as Array<keyof EntregaFields>).some((k) => !OPTIONAL_FIELDS.includes(k) && !fields[k].trim())) {
+      toast.error("Preencha origem, destino, veículo e carroceria.");
       return;
     }
     setSaving(true);
@@ -382,7 +393,7 @@ function EntregaDialog({
               rows={5}
               value={paste}
               onChange={(e) => setPaste(e.target.value)}
-              placeholder={"ESTADO DE ORIGEM: SP\nCIDADE DE ORIGEM: Campinas\n..."}
+              placeholder={"CÓDIGO CLIENTE - TT2244\nORIGEM - ARARIPINA-PE\nDESTINO - CURITIBA-PR\nVALOR - ...\n(as linhas podem vir em qualquer ordem)"}
             />
             <Button type="button" variant="secondary" size="sm" onClick={applyPaste}>
               Preencher campos
@@ -397,7 +408,11 @@ function EntregaDialog({
           {field("cidade_destino", "Cidade de destino", "e-cid-d")}
           {field("veiculo", "Veículo", "e-veic")}
           {field("carroceria", "Carroceria", "e-carr")}
-          {field("codigo", "Código", undefined, "Digite o código")}
+          {field("peso", "Peso suportado", undefined, "Ex.: 30 t")}
+          {field("material", "Material", undefined, "Ex.: Gesso")}
+          {field("valor", "Valor", undefined, "Ex.: 11,00 (a combinar)")}
+          {field("forma_pagamento", "Forma de pagamento", undefined, "Ex.: PIX")}
+          {field("codigo", "Código do cliente", undefined, "Gerado automaticamente")}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancelar</Button>
