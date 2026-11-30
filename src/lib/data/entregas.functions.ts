@@ -16,8 +16,11 @@ export type Entrega = {
   forma_pagamento: string;
   peso: string;
   material: string;
+  created_by?: string | null;
   created_at: string;
 };
+
+export type EntregaContato = { id: string; name: string; whatsapp: string; type: string };
 
 const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
 
@@ -41,7 +44,7 @@ async function readError(res: Response): Promise<string> {
   }
 }
 
-async function requireUser(key: string, fallbackToken?: string): Promise<{ type: string }> {
+async function requireUser(key: string, fallbackToken?: string): Promise<{ id: string; type: string }> {
   const authHeader = getRequest()?.headers.get("authorization") ?? "";
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : (fallbackToken ?? "");
   if (!token) throw new Error("Sessão inválida. Faça login novamente.");
@@ -59,12 +62,14 @@ async function requireUser(key: string, fallbackToken?: string): Promise<{ type:
   const p = rows[0];
   if (!p) throw new Error("Perfil do usuário não encontrado.");
   if (p.active === false) throw new Error("Sua conta está desativada.");
-  return { type: p.type };
+  return { id: authUser.id, type: p.type };
 }
 
 async function requireAdmin(key: string, token?: string) {
   const p = await requireUser(key, token);
-  if (p.type !== "admin") throw new Error("Apenas o administrador pode cadastrar ou alterar entregas.");
+  if (p.type !== "admin" && p.type !== "colaborador")
+    throw new Error("Apenas o administrador ou colaborador pode cadastrar ou alterar entregas.");
+  return p;
 }
 
 const field = (max: number) => z.string().trim().min(1, "Preencha todos os campos.").max(max);
@@ -102,7 +107,7 @@ export const saveEntrega = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const key = serviceKey();
-    await requireAdmin(key, data.accessToken);
+    const me = await requireAdmin(key, data.accessToken);
     // Limpa as entregas vencidas (mais de 2 dias).
     const since = new Date(Date.now() - TWO_DAYS_MS).toISOString();
     await fetch(`${EXT_SUPABASE_URL}/rest/v1/entregas?created_at=lt.${encodeURIComponent(since)}`, {
@@ -115,7 +120,7 @@ export const saveEntrega = createServerFn({ method: "POST" })
     const res = await fetch(url, {
       method: data.id ? "PATCH" : "POST",
       headers: { ...headers(key), Prefer: "return=representation" },
-      body: JSON.stringify(data.entrega),
+      body: JSON.stringify(data.id ? data.entrega : { ...data.entrega, created_by: me.id }),
     });
     if (!res.ok) throw new Error(`Não foi possível salvar a entrega. ${await readError(res)}`);
     const rows = (await res.json()) as Entrega[];
@@ -133,4 +138,30 @@ export const deleteEntrega = createServerFn({ method: "POST" })
     });
     if (!res.ok) throw new Error(`Não foi possível excluir. ${await readError(res)}`);
     return { ok: true };
+  });
+
+export const getEntrega = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ accessToken: z.string().optional(), id: z.string().uuid() }).parse(d))
+  .handler(async ({ data }) => {
+    const key = serviceKey();
+    await requireUser(key, data.accessToken);
+    const res = await fetch(`${EXT_SUPABASE_URL}/rest/v1/entregas?id=eq.${data.id}&select=*&limit=1`, {
+      headers: headers(key),
+    });
+    if (!res.ok) throw new Error(`Não foi possível carregar a entrega. ${await readError(res)}`);
+    const entrega = ((await res.json()) as Entrega[])[0] ?? null;
+    if (!entrega) return { entrega: null, contato: null };
+    // Quem cadastrou; se não houver registro, usa o administrador.
+    const filter = entrega.created_by
+      ? `id=eq.${encodeURIComponent(entrega.created_by)}`
+      : `type=eq.admin&order=created_at.asc`;
+    const pr = await fetch(`${EXT_SUPABASE_URL}/rest/v1/profiles?${filter}&select=id,name,whatsapp,type&limit=1`, {
+      headers: headers(key),
+    });
+    const rows = pr.ok ? ((await pr.json()) as EntregaContato[]) : [];
+    const c = rows[0];
+    const contato: EntregaContato | null = c
+      ? { id: c.id, name: c.name ?? "", whatsapp: c.whatsapp ?? "", type: c.type }
+      : null;
+    return { entrega, contato };
   });

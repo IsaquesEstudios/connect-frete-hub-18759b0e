@@ -33,6 +33,7 @@ import { Route as ChatMotoristaRouteImport } from './routes/chat.motorista'
 import { Route as DisponibilidadeIndexRouteImport } from './routes/disponibilidade.index'
 import { Route as DisponibilidadeEmpresasRouteImport } from './routes/disponibilidade.empresas'
 import { Route as DisponibilidadeMotoristasRouteImport } from './routes/disponibilidade.motoristas'
+import { Route as AppEntregasIdRouteImport } from './routes/_app/entregas_.$id'
 import { Route as DisponFretesDisponivelRouteImport } from './routes/_dispon.fretes.disponivel'
 import { Route as DisponMotoristaDisponivelRouteImport } from './routes/_dispon.motorista.disponivel'
 
@@ -155,6 +156,11 @@ const DisponibilidadeMotoristasRoute =
     path: '/motoristas',
     getParentRoute: () => DisponibilidadeRoute,
   } as any)
+const AppEntregasIdRoute = AppEntregasIdRouteImport.update({
+  id: '/entregas_/$id',
+  path: '/entregas/$id',
+  getParentRoute: () => AppRouteRoute,
+} as any)
 const DisponFretesDisponivelRoute = DisponFretesDisponivelRouteImport.update({
   id: '/fretes/disponivel',
   path: '/fretes/disponivel',
@@ -190,6 +196,7 @@ export interface FileRoutesByFullPath {
   '/disponibilidade/empresas': typeof DisponibilidadeEmpresasRoute
   '/disponibilidade/motoristas': typeof DisponibilidadeMotoristasRoute
   '/disponibilidade/': typeof DisponibilidadeIndexRoute
+  '/entregas/$id': typeof AppEntregasIdRoute
   '/fretes/disponivel': typeof DisponFretesDisponivelRoute
   '/motorista/disponivel': typeof DisponMotoristaDisponivelRoute
 }
@@ -215,6 +222,7 @@ export interface FileRoutesByTo {
   '/disponibilidade/empresas': typeof DisponibilidadeEmpresasRoute
   '/disponibilidade/motoristas': typeof DisponibilidadeMotoristasRoute
   '/disponibilidade': typeof DisponibilidadeIndexRoute
+  '/entregas/$id': typeof AppEntregasIdRoute
   '/fretes/disponivel': typeof DisponFretesDisponivelRoute
   '/motorista/disponivel': typeof DisponMotoristaDisponivelRoute
 }
@@ -244,6 +252,7 @@ export interface FileRoutesById {
   '/disponibilidade/empresas': typeof DisponibilidadeEmpresasRoute
   '/disponibilidade/motoristas': typeof DisponibilidadeMotoristasRoute
   '/disponibilidade/': typeof DisponibilidadeIndexRoute
+  '/_app/entregas_/$id': typeof AppEntregasIdRoute
   '/_dispon/fretes/disponivel': typeof DisponFretesDisponivelRoute
   '/_dispon/motorista/disponivel': typeof DisponMotoristaDisponivelRoute
 }
@@ -272,6 +281,7 @@ export interface FileRouteTypes {
     | '/disponibilidade/empresas'
     | '/disponibilidade/motoristas'
     | '/disponibilidade/'
+    | '/entregas/$id'
     | '/fretes/disponivel'
     | '/motorista/disponivel'
   fileRoutesByTo: FileRoutesByTo
@@ -297,6 +307,7 @@ export interface FileRouteTypes {
     | '/disponibilidade/empresas'
     | '/disponibilidade/motoristas'
     | '/disponibilidade'
+    | '/entregas/$id'
     | '/fretes/disponivel'
     | '/motorista/disponivel'
   id:
@@ -325,6 +336,7 @@ export interface FileRouteTypes {
     | '/disponibilidade/empresas'
     | '/disponibilidade/motoristas'
     | '/disponibilidade/'
+    | '/_app/entregas_/$id'
     | '/_dispon/fretes/disponivel'
     | '/_dispon/motorista/disponivel'
   fileRoutesById: FileRoutesById
@@ -512,6 +524,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DisponibilidadeMotoristasRouteImport
       parentRoute: typeof DisponibilidadeRoute
     }
+    '/_app/entregas_/$id': {
+      id: '/_app/entregas_/$id'
+      path: '/entregas/$id'
+      fullPath: '/entregas/$id'
+      preLoaderRoute: typeof AppEntregasIdRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
     '/_dispon/fretes/disponivel': {
       id: '/_dispon/fretes/disponivel'
       path: '/fretes/disponivel'
@@ -541,6 +560,7 @@ interface AppRouteRouteChildren {
   AppMotoristaRoute: typeof AppMotoristaRoute
   AppPerfilRoute: typeof AppPerfilRoute
   AppUsuariosRoute: typeof AppUsuariosRoute
+  AppEntregasIdRoute: typeof AppEntregasIdRoute
 }
 
 const AppRouteRouteChildren: AppRouteRouteChildren = {
@@ -555,6 +575,7 @@ const AppRouteRouteChildren: AppRouteRouteChildren = {
   AppMotoristaRoute: AppMotoristaRoute,
   AppPerfilRoute: AppPerfilRoute,
   AppUsuariosRoute: AppUsuariosRoute,
+  AppEntregasIdRoute: AppEntregasIdRoute,
 }
 
 const AppRouteRouteWithChildren = AppRouteRoute._addFileChildren(

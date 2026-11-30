@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Copy, FileDown, FileSpreadsheet, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
@@ -84,7 +84,7 @@ const EMPTY_FILTERS: Filters = {
 
 function EntregasPage() {
   const { user } = useAuth();
-  const isAdmin = user?.type === "admin";
+  const isAdmin = user?.type === "admin" || user?.type === "colaborador";
   const [rows, setRows] = useState<Entrega[]>([]);
   const [loading, setLoading] = useState(true);
   const [municipios, setMunicipios] = useState<Municipio[]>([]);
@@ -258,7 +258,8 @@ function EntregasPage() {
         ) : (
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {filtered.map((r) => (
-              <article key={r.id} className="space-y-2 rounded-xl border border-border bg-card p-4">
+              <article key={r.id} className="relative space-y-2 rounded-xl border border-border bg-card p-4 transition-all duration-200 hover:-translate-y-1 hover:border-sky-500/60 hover:shadow-lg hover:shadow-sky-500/10 active:translate-y-0 active:scale-[0.98]">
+                <Link to="/entregas/$id" params={{ id: r.id }} aria-label={`Ver entrega ${r.codigo}`} className="absolute inset-0 z-0 rounded-xl" />
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="truncate font-semibold">
@@ -274,7 +275,7 @@ function EntregasPage() {
                 {r.valor && <p className="text-sm"><span className="text-muted-foreground">Valor:</span> {r.valor}</p>}
                 {r.forma_pagamento && <p className="text-sm"><span className="text-muted-foreground">Pagamento:</span> {r.forma_pagamento}</p>}
                 {isAdmin && (
-                  <div className="flex gap-1 pt-1">
+                  <div className="relative z-10 flex gap-1 pt-1">
                     <Button size="icon" variant="ghost" title="Copiar dados" onClick={() => copy(entregaText(r))}>
                       <Copy className="h-4 w-4" />
                     </Button>

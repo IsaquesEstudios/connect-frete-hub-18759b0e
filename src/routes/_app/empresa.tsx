@@ -6,12 +6,15 @@ import { useAuth } from "@/lib/auth/useAuth";
 
 export const Route = createFileRoute("/_app/empresa")({
   head: () => ({ meta: [{ title: "Empresa — SV Logística" }] }),
+  validateSearch: (search: Record<string, unknown>): { c?: string } =>
+    typeof search["c"] === "string" && search["c"] ? { c: search["c"] } : {},
   component: EmpresaPanel,
 });
 
 function EmpresaPanel() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const { c } = Route.useSearch();
 
   useEffect(() => {
     if (user && user.type !== "empresa") navigate({ to: homeFor(user) as "/admin" });
@@ -19,5 +22,5 @@ function EmpresaPanel() {
 
   if (!user || user.type !== "empresa") return null;
 
-  return <UserChatPanel me={user} />;
+  return <UserChatPanel me={user} initialContactId={c} />;
 }

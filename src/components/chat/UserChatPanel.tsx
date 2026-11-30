@@ -14,6 +14,7 @@ import { useEphemeralVersion, useRepoVersion } from "@/lib/hooks/useRepo";
 
 interface Props {
   me: User;
+  initialContactId?: string;
 }
 
 function lastSeenLabel(ts: number | null): string {
@@ -27,11 +28,11 @@ function lastSeenLabel(ts: number | null): string {
   return `há ${Math.floor(h / 24)}d`;
 }
 
-export function UserChatPanel({ me }: Props) {
+export function UserChatPanel({ me, initialContactId }: Props) {
   const v = useRepoVersion();
   const ev = useEphemeralVersion();
-  const [selectedId, setSelectedId] = useState<string | null>(ADMIN_ID);
-  const [mobileChat, setMobileChat] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(initialContactId ?? ADMIN_ID);
+  const [mobileChat, setMobileChat] = useState(!!initialContactId);
   const [query, setQuery] = useState("");
   const { pinned, isPinned, toggle: togglePin, max: maxPinned } = usePinnedConversations(me.id);
 

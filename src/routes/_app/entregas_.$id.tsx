@@ -1,0 +1,106 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { ArrowLeft, MessageCircle, MessagesSquare } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { supabase } from "@/integrations/supabase/loose-client";
+import { useAuth } from "@/lib/auth/useAuth";
+import { getEntrega, type Entrega, type EntregaContato } from "@/lib/data/entregas.functions";
+
+export const Route = createFileRoute("/_app/entregas_/$id")({
+  head: () => ({ meta: [{ title: "Entrega — SV Logística" }] }),
+  component: EntregaDetalhe,
+});
+
+function waLink(phone: string, text: string) {
+  let d = phone.replace(/\D/g, "");
+  if (d.length >= 10 && !d.startsWith("55")) d = "55" + d;
+  return `https://wa.me/${d}?text=${encodeURIComponent(text)}`;
+}
+
+function EntregaDetalhe() {
+  const { id } = Route.useParams();
+  const { user } = useAuth();
+  const [state, setState] = useState<{ entrega: Entrega | null; contato: EntregaContato | null } | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const { data } = await supabase.auth.getSession();
+        setState(await getEntrega({ data: { id, accessToken: data.session?.access_token } }));
+      } catch (e) {
+        setError((e as Error).message || "Não foi possível carregar a entrega.");
+      }
+    })();
+  }, [id]);
+
+  const back = (
+    <Link to="/entregas" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+      <ArrowLeft className="h-4 w-4" /> Voltar para entregas
+    </Link>
+  );
+
+  if (error) return <div className="space-y-4 p-6">{back}<p className="text-destructive">{error}</p></div>;
+  if (!state) return <div className="p-6 text-muted-foreground">Carregando…</div>;
+  const { entrega: e, contato } = state;
+  if (!e) return <div className="space-y-4 p-6">{back}<p>Esta entrega não existe mais ou já expirou.</p></div>;
+
+  const rows: [string, string][] = [
+    ["Código", e.codigo],
+    ["Origem", `${e.cidade_origem}/${e.estado_origem}`],
+    ["Destino", `${e.cidade_destino}/${e.estado_destino}`],
+    ["Valor", e.valor],
+    ["Forma de pagamento", e.forma_pagamento],
+    ["Tipo de veículo", e.veiculo],
+    ["Tipo de carroceria", e.carroceria],
+    ["Peso suportado", e.peso],
+    ["Material", e.material],
+    ["Cadastrada em", new Date(e.created_at).toLocaleString("pt-BR")],
+  ];
+  const msg = `Olá! Tenho interesse na entrega ${e.codigo}: ${e.cidade_origem}/${e.estado_origem} → ${e.cidade_destino}/${e.estado_destino}.`;
+  const chatTo = user?.type === "motorista" ? "/motorista" : user?.type === "empresa" ? "/empresa" : null;
+  const isSelf = contato?.id === user?.id;
+
+  return (
+    <div className="mx-auto max-w-2xl space-y-5 p-4 md:p-6">
+      {back}
+      <div className="rounded-xl border border-border bg-card p-5">
+        <h1 className="text-xl font-bold">
+          {e.cidade_origem}/{e.estado_origem} → {e.cidade_destino}/{e.estado_destino}
+        </h1>
+        <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+          {rows.map(([k, v]) => (
+            <div key={k} className="min-w-0">
+              <dt className="text-xs text-muted-foreground">{k}</dt>
+              <dd className="break-words font-medium">{v || "Não informado"}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+
+      {contato && !isSelf && (
+        <div className="space-y-3 rounded-xl border border-border bg-card p-5">
+          <p className="text-sm text-muted-foreground">
+            Responsável: <span className="font-medium text-foreground">{contato.name || "Equipe SV Logística"}</span>
+          </p>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            {contato.whatsapp && (
+              <Button asChild className="bg-green-600 text-white hover:bg-green-700">
+                <a href={waLink(contato.whatsapp, msg)} target="_blank" rel="noreferrer">
+                  <MessageCircle className="mr-2 h-4 w-4" /> Falar no WhatsApp
+                </a>
+              </Button>
+            )}
+            {chatTo && (
+              <Button asChild variant="outline">
+                <Link to={chatTo} search={{ c: contato.id }}>
+                  <MessagesSquare className="mr-2 h-4 w-4" /> Falar pelo sistema
+                </Link>
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
