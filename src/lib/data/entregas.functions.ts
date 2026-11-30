@@ -2,8 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { EXT_SUPABASE_URL } from "@/integrations/supabase/external-config";
-import { entregaSchema } from "@/lib/entregas-parse";
-import { canManageEntregaStatus, entregaVisibilityQuery } from "@/lib/entregas-status";
+import { entregaSchema, sameEntregaContent, type EntregaFields } from "@/lib/entregas-parse";
+import { canManageEntregaStatus, entregaExpirationCutoff, entregaVisibilityQuery } from "@/lib/entregas-status";
 
 export type Entrega = {
   id: string;
@@ -25,10 +25,8 @@ export type Entrega = {
 
 export type EntregaContato = { id: string; name: string; whatsapp: string; type: string };
 
-const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
-
 function serviceKey(): string {
-  const key = process.env.EXT_SUPABASE_SERVICE_ROLE_KEY;
+  const key = process.env["EXT_SUPABASE_SERVICE_ROLE_KEY"];
   if (!key) throw new Error("Configuração do servidor ausente: EXT_SUPABASE_SERVICE_ROLE_KEY.");
   return key;
 }
@@ -75,18 +73,43 @@ async function requireAdmin(key: string, token?: string) {
   return p;
 }
 
+async function expireEntregas(key: string): Promise<void> {
+  const cutoff = encodeURIComponent(entregaExpirationCutoff());
+  const res = await fetch(`${EXT_SUPABASE_URL}/rest/v1/entregas?active=eq.true&created_at=lte.${cutoff}`, {
+    method: "PATCH",
+    headers: headers(key),
+    body: JSON.stringify({ active: false }),
+  });
+  if (!res.ok) throw new Error(`Não foi possível atualizar as entregas vencidas. ${await readError(res)}`);
+}
+
+async function readEntregas(key: string, query: string): Promise<Entrega[]> {
+  const result: Entrega[] = [];
+  for (let offset = 0; ; offset += 1000) {
+    const res = await fetch(`${EXT_SUPABASE_URL}/rest/v1/entregas?select=*&order=created_at.desc,id.asc${query}`, {
+      headers: { ...headers(key), "Range-Unit": "items", Range: `${offset}-${offset + 999}` },
+    });
+    if (!res.ok) throw new Error(`Não foi possível carregar as entregas. ${await readError(res)}`);
+    const page = (await res.json()) as Entrega[];
+    result.push(...page);
+    if (page.length < 1000) return result;
+  }
+}
+
+async function rejectDuplicateEntrega(key: string, fields: EntregaFields, id?: string): Promise<void> {
+  const rows = await readEntregas(key, id ? `&id=neq.${encodeURIComponent(id)}` : "");
+  if (rows.some((row) => sameEntregaContent(row, fields))) {
+    throw new Error("Já existe uma entrega com todos esses dados. Altere as informações para cadastrar outro frete.");
+  }
+}
+
 export const listEntregas = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ accessToken: z.string().optional() }).parse(d))
   .handler(async ({ data }) => {
     const key = serviceKey();
     const me = await requireUser(key, data.accessToken);
-    const since = new Date(Date.now() - TWO_DAYS_MS).toISOString();
-    const res = await fetch(
-      `${EXT_SUPABASE_URL}/rest/v1/entregas?select=*&created_at=gte.${encodeURIComponent(since)}&order=created_at.desc&limit=1000${entregaVisibilityQuery(me.type)}`,
-      { headers: headers(key) },
-    );
-    if (!res.ok) throw new Error(`Não foi possível carregar as entregas. ${await readError(res)}`);
-    return (await res.json()) as Entrega[];
+    await expireEntregas(key);
+    return readEntregas(key, entregaVisibilityQuery(me.type));
   });
 
 export const saveEntrega = createServerFn({ method: "POST" })
@@ -96,12 +119,8 @@ export const saveEntrega = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const key = serviceKey();
     const me = await requireAdmin(key, data.accessToken);
-    // Limpa as entregas vencidas (mais de 2 dias).
-    const since = new Date(Date.now() - TWO_DAYS_MS).toISOString();
-    await fetch(`${EXT_SUPABASE_URL}/rest/v1/entregas?created_at=lt.${encodeURIComponent(since)}`, {
-      method: "DELETE",
-      headers: headers(key),
-    }).catch(() => undefined);
+    await expireEntregas(key);
+    await rejectDuplicateEntrega(key, data.entrega, data.id);
     const url = data.id
       ? `${EXT_SUPABASE_URL}/rest/v1/entregas?id=eq.${data.id}`
       : `${EXT_SUPABASE_URL}/rest/v1/entregas`;
@@ -133,8 +152,8 @@ export const getEntrega = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const key = serviceKey();
     const me = await requireUser(key, data.accessToken);
-    const since = new Date(Date.now() - TWO_DAYS_MS).toISOString();
-    const res = await fetch(`${EXT_SUPABASE_URL}/rest/v1/entregas?id=eq.${data.id}&select=*&limit=1&created_at=gte.${encodeURIComponent(since)}${entregaVisibilityQuery(me.type)}`, {
+    await expireEntregas(key);
+    const res = await fetch(`${EXT_SUPABASE_URL}/rest/v1/entregas?id=eq.${data.id}&select=*&limit=1${entregaVisibilityQuery(me.type)}`, {
       headers: headers(key),
     });
     if (!res.ok) throw new Error(`Não foi possível carregar a entrega. ${await readError(res)}`);

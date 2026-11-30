@@ -1,4 +1,4 @@
--- Entregas cadastradas pelo admin (somem da lista após 2 dias).
+-- Entregas cadastradas pela equipe; o script entregas-regras.sql inativa após 2 dias sem excluir.
 -- Execute uma vez no SQL Editor do banco externo (blyx).
 create table if not exists public.entregas (
   id uuid primary key default gen_random_uuid(),

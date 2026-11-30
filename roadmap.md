@@ -1,7 +1,10 @@
 # Entregas
+- [x] Impedir duplicidade quando todos os dados do frete forem iguais, ignorando o código gerado.
+- [x] Substituir exclusão após dois dias por inativação, preservando o histórico para o administrador.
+- [ ] Aplicar a proteção de duplicidade e a inativação agendada no banco externo (execução do SQL pendente).
 - [x] Ajustar os cinco botões à ordem, cores e disposição horizontal da imagem enviada.
 - [x] Adicionar filtros Todos, Ativos e Inativos para o administrador.
 - [x] Adicionar seleção individual, Marcar todos e Desmarcar todos.
 - [x] Permitir ao administrador desativar e reativar uma entrega (código e testes prontos).
-- [ ] Aplicar a coluna de situação no banco externo (depende da execução do SQL).
+- [ ] Aplicar a coluna de situação no banco externo (consulta confirmou que active ainda não existe; incluída em entregas-regras.sql).
 - [ ] Conferir desativação e leitura pela tela com uma conta de administrador (sem sessão disponível).

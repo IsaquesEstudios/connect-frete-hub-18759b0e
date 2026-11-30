@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { canManageEntregaStatus, entregaVisibilityQuery, matchesEntregaStatus, selectVisibleEntregas } from "../lib/entregas-status";
+import { canManageEntregaStatus, entregaExpirationCutoff, entregaHasExpired, entregaVisibilityQuery, matchesEntregaStatus, selectVisibleEntregas } from "../lib/entregas-status";
 
 describe("situação das entregas", () => {
+  it("vence exatamente após dois dias, não antes", () => {
+    const createdAt = "2026-11-28T17:19:00.000Z";
+    expect(entregaHasExpired(createdAt, Date.parse("2026-11-30T17:18:59.999Z"))).toBe(false);
+    expect(entregaHasExpired(createdAt, Date.parse("2026-11-30T17:19:00.000Z"))).toBe(true);
+    expect(entregaExpirationCutoff(Date.parse("2026-11-30T17:19:00.000Z"))).toBe(createdAt);
+  });
   it("Todos inclui entregas ativas e inativas", () => {
     expect(matchesEntregaStatus(true, "todos")).toBe(true);
     expect(matchesEntregaStatus(false, "todos")).toBe(true);

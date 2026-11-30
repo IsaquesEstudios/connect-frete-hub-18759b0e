@@ -239,7 +239,7 @@ function EntregasPage() {
           <div>
             <h1 className="text-2xl font-bold">Entregas</h1>
             <p className="text-sm text-muted-foreground">
-              {filtered.length} entrega(s) · somem automaticamente após 2 dias
+              {filtered.length} entrega(s) · ficam inativas após 2 dias
             </p>
           </div>
           <div className="flex flex-wrap gap-2">

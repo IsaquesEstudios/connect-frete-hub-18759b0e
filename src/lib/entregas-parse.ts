@@ -54,6 +54,17 @@ export function gerarCodigo(): string {
 const norm = (s: string) =>
   s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
 
+/** O código automático identifica a entrega, mas não diferencia fretes iguais. */
+export const ENTREGA_CONTENT_FIELDS = [
+  "estado_origem", "cidade_origem", "estado_destino", "cidade_destino",
+  "veiculo", "carroceria", "valor", "forma_pagamento", "peso", "material",
+] as const satisfies readonly (keyof EntregaFields)[];
+
+export function sameEntregaContent(a: EntregaFields, b: EntregaFields): boolean {
+  const normalize = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
+  return ENTREGA_CONTENT_FIELDS.every((field) => normalize(a[field] ?? "") === normalize(b[field] ?? ""));
+}
+
 type Target = keyof EntregaFields | "origem" | "destino";
 
 function targetFor(label: string): Target | null {
