@@ -3,6 +3,7 @@ import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { EXT_SUPABASE_URL } from "@/integrations/supabase/external-config";
 import { entregaSchema } from "@/lib/entregas-parse";
+import { canManageEntregaStatus, entregaVisibilityQuery } from "@/lib/entregas-status";
 
 export type Entrega = {
   id: string;
@@ -19,6 +20,7 @@ export type Entrega = {
   material: string;
   created_by?: string | null;
   created_at: string;
+  active: boolean;
 };
 
 export type EntregaContato = { id: string; name: string; whatsapp: string; type: string };
@@ -77,10 +79,10 @@ export const listEntregas = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ accessToken: z.string().optional() }).parse(d))
   .handler(async ({ data }) => {
     const key = serviceKey();
-    await requireUser(key, data.accessToken);
+    const me = await requireUser(key, data.accessToken);
     const since = new Date(Date.now() - TWO_DAYS_MS).toISOString();
     const res = await fetch(
-      `${EXT_SUPABASE_URL}/rest/v1/entregas?select=*&created_at=gte.${encodeURIComponent(since)}&order=created_at.desc&limit=1000`,
+      `${EXT_SUPABASE_URL}/rest/v1/entregas?select=*&created_at=gte.${encodeURIComponent(since)}&order=created_at.desc&limit=1000${entregaVisibilityQuery(me.type)}`,
       { headers: headers(key) },
     );
     if (!res.ok) throw new Error(`Não foi possível carregar as entregas. ${await readError(res)}`);
@@ -130,8 +132,9 @@ export const getEntrega = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ accessToken: z.string().optional(), id: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
     const key = serviceKey();
-    await requireUser(key, data.accessToken);
-    const res = await fetch(`${EXT_SUPABASE_URL}/rest/v1/entregas?id=eq.${data.id}&select=*&limit=1`, {
+    const me = await requireUser(key, data.accessToken);
+    const since = new Date(Date.now() - TWO_DAYS_MS).toISOString();
+    const res = await fetch(`${EXT_SUPABASE_URL}/rest/v1/entregas?id=eq.${data.id}&select=*&limit=1&created_at=gte.${encodeURIComponent(since)}${entregaVisibilityQuery(me.type)}`, {
       headers: headers(key),
     });
     if (!res.ok) throw new Error(`Não foi possível carregar a entrega. ${await readError(res)}`);
@@ -150,4 +153,21 @@ export const getEntrega = createServerFn({ method: "POST" })
       ? { id: c.id, name: c.name ?? "", whatsapp: c.whatsapp ?? "", type: c.type }
       : null;
     return { entrega, contato };
+  });
+
+export const setEntregaActive = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ accessToken: z.string().optional(), id: z.string().uuid(), active: z.boolean() }).parse(d))
+  .handler(async ({ data }) => {
+    const key = serviceKey();
+    const me = await requireUser(key, data.accessToken);
+    if (!canManageEntregaStatus(me.type)) throw new Error("Apenas o administrador pode ativar ou desativar entregas.");
+    const res = await fetch(`${EXT_SUPABASE_URL}/rest/v1/entregas?id=eq.${data.id}`, {
+      method: "PATCH",
+      headers: { ...headers(key), Prefer: "return=representation" },
+      body: JSON.stringify({ active: data.active }),
+    });
+    if (!res.ok) throw new Error(`Não foi possível alterar a situação da entrega. ${await readError(res)}`);
+    const entrega = ((await res.json()) as Entrega[])[0];
+    if (!entrega) throw new Error("Entrega não encontrada.");
+    return entrega;
   });

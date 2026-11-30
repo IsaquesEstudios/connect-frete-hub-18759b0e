@@ -1,0 +1,35 @@
+import { describe, expect, it } from "vitest";
+import { canManageEntregaStatus, entregaVisibilityQuery, matchesEntregaStatus, selectVisibleEntregas } from "../lib/entregas-status";
+
+describe("situação das entregas", () => {
+  it("Todos inclui entregas ativas e inativas", () => {
+    expect(matchesEntregaStatus(true, "todos")).toBe(true);
+    expect(matchesEntregaStatus(false, "todos")).toBe(true);
+  });
+  it("Ativos inclui somente as ativas", () => {
+    expect(matchesEntregaStatus(true, "ativos")).toBe(true);
+    expect(matchesEntregaStatus(false, "ativos")).toBe(false);
+  });
+  it("Inativos inclui somente as inativas", () => {
+    expect(matchesEntregaStatus(false, "inativos")).toBe(true);
+    expect(matchesEntregaStatus(true, "inativos")).toBe(false);
+  });
+  it("Marcar todos seleciona as entregas filtradas sem duplicar", () => {
+    expect(selectVisibleEntregas(["a"], ["a", "b"], true)).toEqual(["a", "b"]);
+  });
+  it("Desmarcar todos remove as entregas filtradas da seleção", () => {
+    expect(selectVisibleEntregas(["a", "b", "c"], ["a", "b"], false)).toEqual(["c"]);
+  });
+  it("somente o administrador pode alterar a situação", () => {
+    expect(canManageEntregaStatus("admin")).toBe(true);
+    for (const type of ["colaborador", "motorista", "empresa", undefined]) {
+      expect(canManageEntregaStatus(type)).toBe(false);
+    }
+  });
+  it("oculta inativas das consultas de usuários não administradores", () => {
+    expect(entregaVisibilityQuery("admin")).toBe("");
+    expect(entregaVisibilityQuery("motorista")).toBe("&active=eq.true");
+    expect(entregaVisibilityQuery("empresa")).toBe("&active=eq.true");
+    expect(entregaVisibilityQuery("colaborador")).toBe("&active=eq.true");
+  });
+});

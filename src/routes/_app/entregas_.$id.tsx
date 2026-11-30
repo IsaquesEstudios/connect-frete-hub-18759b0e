@@ -1,13 +1,22 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { ArrowLeft, MessageCircle, MessagesSquare } from "lucide-react";
+import { ArrowLeft, MessageCircle, MessagesSquare, Power } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/loose-client";
 import { useAuth } from "@/lib/auth/useAuth";
-import { getEntrega, type Entrega, type EntregaContato } from "@/lib/data/entregas.functions";
+import { getEntrega, setEntregaActive, type Entrega, type EntregaContato } from "@/lib/data/entregas.functions";
+import { canManageEntregaStatus } from "@/lib/entregas-status";
 
 export const Route = createFileRoute("/_app/entregas_/$id")({
-  head: () => ({ meta: [{ title: "Entrega — SV Logística" }] }),
+  head: () => ({ meta: [
+    { title: "Detalhes da entrega — SV Logística" },
+    { name: "description", content: "Informações da entrega e contato com o responsável na SV Logística." },
+    { property: "og:title", content: "Detalhes da entrega — SV Logística" },
+    { property: "og:description", content: "Informações da entrega e contato com o responsável na SV Logística." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
   component: EntregaDetalhe,
 });
 
@@ -22,6 +31,24 @@ function EntregaDetalhe() {
   const { user } = useAuth();
   const [state, setState] = useState<{ entrega: Entrega | null; contato: EntregaContato | null } | null>(null);
   const [error, setError] = useState("");
+  const [updating, setUpdating] = useState(false);
+
+  const toggleActive = async () => {
+    const entrega = state?.entrega;
+    if (!entrega || updating) return;
+    if (entrega.active && !confirm(`Desativar a entrega ${entrega.codigo}?`)) return;
+    setUpdating(true);
+    try {
+      const { data } = await supabase.auth.getSession();
+      const updated = await setEntregaActive({ data: { id, active: !entrega.active, accessToken: data.session?.access_token } });
+      setState((prev) => prev ? { ...prev, entrega: updated } : prev);
+      toast.success(updated.active ? "Entrega ativada." : "Entrega desativada.");
+    } catch (e) {
+      toast.error((e as Error).message || "Não foi possível alterar a situação.");
+    } finally {
+      setUpdating(false);
+    }
+  };
 
   useEffect(() => {
     void (async () => {
@@ -64,6 +91,14 @@ function EntregaDetalhe() {
   return (
     <div className="mx-auto max-w-2xl space-y-5 p-4 md:p-6">
       {back}
+      {canManageEntregaStatus(user?.type) && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="font-medium">Situação: {e.active ? "Ativa" : "Inativa"}</p>
+          <Button variant={e.active ? "destructive" : "default"} disabled={updating} onClick={() => void toggleActive()}>
+            <Power className="mr-2 h-4 w-4" /> {updating ? "Salvando…" : e.active ? "Desativar entrega" : "Ativar entrega"}
+          </Button>
+        </div>
+      )}
       <div className="rounded-xl border border-border bg-card p-5">
         <h1 className="text-xl font-bold">
           {e.cidade_origem}/{e.estado_origem} → {e.cidade_destino}/{e.estado_destino}

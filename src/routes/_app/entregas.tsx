@@ -1,7 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Copy, FileDown, FileSpreadsheet, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { CheckSquare, Copy, FileDown, FileSpreadsheet, Pencil, Plus, RefreshCw, Square, Trash2 } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
+import { canManageEntregaStatus, matchesEntregaStatus, selectVisibleEntregas, type EntregaStatusFilter } from "@/lib/entregas-status";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -88,6 +90,9 @@ const EMPTY_FILTERS: Filters = {
 function EntregasPage() {
   const { user } = useAuth();
   const isAdmin = user?.type === "admin" || user?.type === "colaborador";
+  const managesStatus = canManageEntregaStatus(user?.type);
+  const [status, setStatus] = useState<EntregaStatusFilter>("todos");
+  const [selected, setSelected] = useState<string[]>([]);
   const [rows, setRows] = useState<Entrega[]>([]);
   const [loading, setLoading] = useState(true);
   const [municipios, setMunicipios] = useState<Municipio[]>([]);
@@ -115,6 +120,7 @@ function EntregasPage() {
   const filtered = useMemo(() => {
     const f = filters;
     return rows.filter((r) => {
+      if (managesStatus && !matchesEntregaStatus(r.active, status)) return false;
       if (f.estadoOrigem && norm(r.estado_origem) !== norm(f.estadoOrigem)) return false;
       if (f.estadoDestino && norm(r.estado_destino) !== norm(f.estadoDestino)) return false;
       if (f.cidadeOrigem && !norm(r.cidade_origem).includes(norm(f.cidadeOrigem))) return false;
@@ -126,7 +132,7 @@ function EntregasPage() {
       }
       return true;
     });
-  }, [rows, filters]);
+  }, [rows, filters, managesStatus, status]);
 
   const copy = async (text: string, msg = "Dados copiados.") => {
     try {
@@ -184,6 +190,22 @@ function EntregasPage() {
 
       <aside className="space-y-3 rounded-xl border border-border bg-card p-4 lg:sticky lg:top-4 lg:self-start">
         <h2 className="font-semibold">Filtros</h2>
+        {managesStatus && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Situação das entregas">
+              {([ ["todos", "TODOS"], ["ativos", "ATIVOS"], ["inativos", "INATIVOS"] ] as const).map(([value, label]) => (
+                <Button key={value} size="sm" variant={status === value ? "default" : "outline"} aria-pressed={status === value} onClick={() => setStatus(value)}>{label}</Button>
+              ))}
+            </div>
+            <Button variant="outline" size="sm" className="w-full" disabled={!filtered.length} onClick={() => setSelected((prev) => selectVisibleEntregas(prev, filtered.map((r) => r.id), true))}>
+              <CheckSquare className="mr-2 h-4 w-4" /> MARCAR TODOS
+            </Button>
+            <Button variant="outline" size="sm" className="w-full" disabled={!selected.length} onClick={() => setSelected((prev) => selectVisibleEntregas(prev, filtered.map((r) => r.id), false))}>
+              <Square className="mr-2 h-4 w-4" /> DESMARCAR TODOS
+            </Button>
+            <p className="text-sm text-muted-foreground">{filtered.filter((r) => selected.includes(r.id)).length} selecionada(s)</p>
+          </div>
+        )}
         <div className="space-y-1">
           <Label htmlFor="f-busca">Buscar</Label>
           <Input id="f-busca" placeholder="Qualquer dado da entrega" value={filters.busca} onChange={set("busca")} />
@@ -210,16 +232,20 @@ function EntregasPage() {
             <Input id="f-cod" placeholder="Digite o código" value={filters.codigo} onChange={set("codigo")} />
           </div>
         )}
-        <Button variant="outline" className="w-full" onClick={() => setFilters(EMPTY_FILTERS)}>
+        <Button variant="outline" className="w-full" onClick={() => { setFilters(EMPTY_FILTERS); setStatus("todos"); }}>
           Limpar filtros
         </Button>
         {isAdmin && (
           <Button
             variant="outline"
             className="w-full"
-            onClick={() => copy(filtered.map(entregaText).join("\n\n"), `${filtered.length} entrega(s) copiada(s).`)}
+            onClick={() => {
+              const chosen = filtered.filter((r) => selected.includes(r.id));
+              const target = chosen.length ? chosen : filtered;
+              void copy(target.map(entregaText).join("\n\n"), `${target.length} entrega(s) copiada(s).`);
+            }}
           >
-            <Copy className="mr-2 h-4 w-4" /> Copiar filtradas
+            <Copy className="mr-2 h-4 w-4" /> {filtered.some((r) => selected.includes(r.id)) ? "Copiar selecionadas" : "Copiar filtradas"}
           </Button>
         )}
       </aside>
@@ -264,11 +290,13 @@ function EntregasPage() {
               <article key={r.id} className="relative space-y-2 rounded-xl border border-border bg-card p-4 transition-all duration-200 hover:-translate-y-1 hover:border-sky-500/60 hover:shadow-lg hover:shadow-sky-500/10 active:translate-y-0 active:scale-[0.98]">
                 <Link to="/entregas/$id" params={{ id: r.id }} aria-label={`Ver entrega ${r.codigo}`} className="absolute inset-0 z-0 rounded-xl" />
                 <div className="flex items-start justify-between gap-2">
+                  {managesStatus && <Checkbox className="relative z-10 mt-1" aria-label={`Selecionar entrega ${r.codigo}`} checked={selected.includes(r.id)} onCheckedChange={(checked) => setSelected((prev) => selectVisibleEntregas(prev, [r.id], checked === true))} />}
                   <div className="min-w-0">
                     <p className="truncate font-semibold">
                       {r.cidade_origem}/{r.estado_origem} → {r.cidade_destino}/{r.estado_destino}
                     </p>
                     <p className="text-xs text-muted-foreground">Cód. {r.codigo} · {fmt(r.created_at)}</p>
+                    {managesStatus && <p className="text-xs font-medium text-muted-foreground">{r.active ? "Ativa" : "Inativa"}</p>}
                   </div>
                 </div>
                 <p className="text-sm"><span className="text-muted-foreground">Veículo:</span> {r.veiculo}</p>
