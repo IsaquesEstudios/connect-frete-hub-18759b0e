@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 // Lê o texto colado ("CAMPO: valor" ou "CAMPO - valor", em qualquer ordem) e devolve os campos da entrega.
 export type EntregaFields = {
   estado_origem: string;
@@ -27,8 +29,22 @@ export const EMPTY_ENTREGA: EntregaFields = {
   material: "",
 };
 
-/** Campos que podem ficar vazios ao salvar. */
-export const OPTIONAL_FIELDS: Array<keyof EntregaFields> = ["valor", "forma_pagamento", "peso", "material"];
+const optionalField = (max: number) => z.string().trim().max(max).default("");
+
+/** Campos ausentes permanecem vazios; o código é gerado pelo formulário. */
+export const entregaSchema = z.object({
+  estado_origem: optionalField(60),
+  cidade_origem: optionalField(120),
+  estado_destino: optionalField(60),
+  cidade_destino: optionalField(120),
+  veiculo: optionalField(120),
+  carroceria: optionalField(120),
+  codigo: z.string().trim().min(1).max(60),
+  valor: optionalField(200),
+  forma_pagamento: optionalField(200),
+  peso: optionalField(120),
+  material: optionalField(300),
+});
 
 /** Gera um código de cliente no formato TT0000. */
 export function gerarCodigo(): string {

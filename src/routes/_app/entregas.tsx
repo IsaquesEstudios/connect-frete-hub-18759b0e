@@ -23,7 +23,6 @@ import {
 } from "@/lib/data/entregas.functions";
 import {
   EMPTY_ENTREGA,
-  OPTIONAL_FIELDS,
   entregaText,
   gerarCodigo,
   parseEntregaText,
@@ -43,6 +42,10 @@ export const Route = createFileRoute("/_app/entregas")({
     meta: [
       { title: "Entregas — SV Logística" },
       { name: "description", content: "Entregas disponíveis cadastradas pela SV Logística." },
+      { property: "og:title", content: "Entregas — SV Logística" },
+      { property: "og:description", content: "Entregas disponíveis cadastradas pela SV Logística." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: EntregasPage,
@@ -351,10 +354,6 @@ function EntregaDialog({
       estado_origem: ufCode(f.estado_origem),
       estado_destino: ufCode(f.estado_destino),
     };
-    if ((Object.keys(fields) as Array<keyof EntregaFields>).some((k) => !OPTIONAL_FIELDS.includes(k) && !fields[k].trim())) {
-      toast.error("Preencha origem, destino, veículo e carroceria.");
-      return;
-    }
     setSaving(true);
     try {
       await saveEntrega({ data: { accessToken: await token(), ...(initial.id ? { id: initial.id } : {}), entrega: fields } });

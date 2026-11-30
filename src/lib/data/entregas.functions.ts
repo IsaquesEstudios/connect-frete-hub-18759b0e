@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { EXT_SUPABASE_URL } from "@/integrations/supabase/external-config";
+import { entregaSchema } from "@/lib/entregas-parse";
 
 export type Entrega = {
   id: string;
@@ -71,21 +72,6 @@ async function requireAdmin(key: string, token?: string) {
     throw new Error("Apenas o administrador ou colaborador pode cadastrar ou alterar entregas.");
   return p;
 }
-
-const field = (max: number) => z.string().trim().min(1, "Preencha todos os campos.").max(max);
-const entregaSchema = z.object({
-  estado_origem: field(60),
-  cidade_origem: field(120),
-  estado_destino: field(60),
-  cidade_destino: field(120),
-  veiculo: field(120),
-  carroceria: field(120),
-  codigo: field(60),
-  valor: z.string().trim().max(200).default(""),
-  forma_pagamento: z.string().trim().max(200).default(""),
-  peso: z.string().trim().max(120).default(""),
-  material: z.string().trim().max(300).default(""),
-});
 
 export const listEntregas = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ accessToken: z.string().optional() }).parse(d))

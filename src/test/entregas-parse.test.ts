@@ -1,5 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { parseEntregaText } from "@/lib/entregas-parse";
+import { EMPTY_ENTREGA, entregaSchema, parseEntregaText } from "../lib/entregas-parse";
+
+describe("cadastro de entregas incompletas", () => {
+  it("aceita somente os dados colados sem inventar os campos ausentes", () => {
+    const parsed = parseEntregaText("MATERIAL - Gesso\nORIGEM - ARARIPINA-PE");
+    expect(parsed).toEqual({ material: "Gesso", cidade_origem: "ARARIPINA", estado_origem: "PE" });
+    expect(entregaSchema.parse({ codigo: "TT2244", ...parsed })).toEqual({
+      ...EMPTY_ENTREGA,
+      codigo: "TT2244",
+      material: "Gesso",
+      cidade_origem: "ARARIPINA",
+      estado_origem: "PE",
+    });
+  });
+
+  it.each([
+    "estado_origem", "cidade_origem", "estado_destino", "cidade_destino",
+    "veiculo", "carroceria", "valor", "forma_pagamento", "peso", "material",
+  ] as const)("permite salvar sem preencher %s", (field) => {
+    const fields = {
+      ...EMPTY_ENTREGA, codigo: "TT2244", estado_origem: "PE", cidade_origem: "ARARIPINA",
+      estado_destino: "PR", cidade_destino: "CURITIBA", veiculo: "Carreta",
+      carroceria: "Graneleiro", valor: "11,00", forma_pagamento: "PIX", peso: "30 t", material: "Gesso",
+    };
+    const { [field]: omitted, ...partial } = fields;
+    expect(omitted).not.toBe("");
+    expect(entregaSchema.parse(partial)[field]).toBe("");
+    expect(entregaSchema.parse({ ...fields, [field]: "" })[field]).toBe("");
+  });
+});
 
 describe("parseEntregaText", () => {
   it("preenche todos os campos a partir do texto colado", () => {
