@@ -69,6 +69,7 @@ export function StaffPanel({ role }: { role: "admin" | "colaborador" }) {
 
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [onlineOnly, setOnlineOnly] = useState(false);
   const { pinned, isPinned, toggle: togglePin, max: maxPinned } = usePinnedConversations(user?.id ?? "anon");
 
   // Cada membro da equipe (admin ou colaborador) vê SOMENTE as próprias conversas.
@@ -92,6 +93,7 @@ export function StaffPanel({ role }: { role: "admin" | "colaborador" }) {
       if (tab === "motoristas" && c.user.type !== "motorista") return false;
       if (tab === "colaboradores" && c.user.type !== "colaborador") return false;
       if (unreadOnly && !(c.unreadForAdmin > 0)) return false;
+      if (onlineOnly && !repo.isOnline(c.user.id)) return false;
       if (tagFilter && !c.tagIds.includes(tagFilter)) return false;
       if (query) {
         const u = c.user as {
@@ -118,7 +120,7 @@ export function StaffPanel({ role }: { role: "admin" | "colaborador" }) {
 
       return true;
     });
-  }, [conversations, tab, query, tagFilter, unreadOnly, hasMoreConvs]);
+  }, [conversations, tab, query, tagFilter, unreadOnly, onlineOnly, hasMoreConvs, v]);
 
   // Conversas fixadas sempre no topo (mantendo a ordem de fixação).
   const ordered = useMemo(() => {
@@ -203,6 +205,17 @@ export function StaffPanel({ role }: { role: "admin" | "colaborador" }) {
                   title="Mostrar somente conversas não lidas"
                 >
                   Não lidas
+                </button>
+                <button
+                  onClick={() => setOnlineOnly((v) => !v)}
+                  className={`text-[10px] rounded-full px-2 py-0.5 font-medium border transition ${
+                    onlineOnly
+                      ? "bg-emerald-500 text-white border-emerald-500"
+                      : "text-foreground/70 bg-transparent border-border"
+                  }`}
+                  title="Mostrar somente pessoas online agora"
+                >
+                  Pessoas online
                 </button>
                 {allTags.length === 0 && (
                   <div className="text-[11px] text-muted-foreground py-1">
