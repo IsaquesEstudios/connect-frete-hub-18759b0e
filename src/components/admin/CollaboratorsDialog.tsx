@@ -80,7 +80,7 @@ export function CollaboratorsDialog() {
         documentoTipo: docTipo,
         documento: documento.replace(/\D/g, ""),
       });
-      toast.success("Colaborador criado.");
+      toast.success("Membro da equipe de apoio criado.");
       setName("");
       setEmail("");
       setPassword("");
@@ -103,7 +103,7 @@ export function CollaboratorsDialog() {
     try {
       await setColaboradorActive(u.id, active);
       // aviso único por colaborador (id fixo evita duplicações)
-      toast.success(active ? "Colaborador ativado" : "Colaborador desativado", {
+      toast.success(active ? "Membro ativado" : "Membro desativado", {
         id: `colab-active-${u.id}`,
       });
     } catch (e) {
@@ -117,7 +117,7 @@ export function CollaboratorsDialog() {
   async function remove(u: User) {
     try {
       await deleteColaborador(u.id);
-      toast.success("Colaborador excluído");
+      toast.success("Membro excluído");
       await refresh();
     } catch (e) {
       toast.error((e as Error).message);
@@ -128,12 +128,12 @@ export function CollaboratorsDialog() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button size="sm" variant="outline">
-          <Users className="h-4 w-4 mr-1" /> Colaboradores
+          <Users className="h-4 w-4 mr-1" /> Equipe de apoio
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>Colaboradores</DialogTitle>
+          <DialogTitle>Equipe de apoio</DialogTitle>
           <DialogDescription>
             Contas de suporte que também podem conversar com empresas e motoristas.
           </DialogDescription>
@@ -151,7 +151,7 @@ export function CollaboratorsDialog() {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="colaborador@empresa.com"
+                placeholder="apoio@empresa.com"
               />
             </div>
             <div>
@@ -191,7 +191,7 @@ export function CollaboratorsDialog() {
                 Cancelar
               </Button>
               <Button onClick={submit} disabled={saving}>
-                {saving ? "Criando..." : "Criar colaborador"}
+                {saving ? "Criando..." : "Criar membro"}
               </Button>
             </DialogFooter>
           </div>
@@ -199,7 +199,7 @@ export function CollaboratorsDialog() {
           <>
             <div className="flex justify-end">
               <Button size="sm" onClick={() => setShowCreate(true)}>
-                <UserPlus className="h-4 w-4 mr-1" /> Novo colaborador
+                <UserPlus className="h-4 w-4 mr-1" /> Novo membro da equipe de apoio
               </Button>
             </div>
             <div className="max-h-[50vh] overflow-y-auto border rounded-md divide-y">

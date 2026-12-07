@@ -186,7 +186,7 @@ export function StaffPanel({ role }: { role: "admin" | "colaborador" }) {
                   Motoristas
                 </TabsTrigger>
                 <TabsTrigger value="colaboradores" className="text-xs">
-                  Colaboradores
+                  Equipe de apoio
                 </TabsTrigger>
               </TabsList>
             </Tabs>
@@ -278,7 +278,7 @@ export function StaffPanel({ role }: { role: "admin" | "colaborador" }) {
                       ? "Agência de carga"
                       : "Empresa"
                   : displayType === "colaborador"
-                    ? "Colaborador"
+                    ? "Equipe de apoio"
                     : displayType === "admin"
                       ? "Admin"
                       : "Motorista";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canManageEntregaStatus, entregaExpirationCutoff, entregaHasExpired, entregaVisibilityQuery, matchesEntregaStatus, selectVisibleEntregas } from "../lib/entregas-status";
+import { canEditEntrega, sortActiveFirst, canManageEntregaStatus, entregaExpirationCutoff, entregaHasExpired, entregaVisibilityQuery, matchesEntregaStatus, selectVisibleEntregas } from "../lib/entregas-status";
 
 describe("situação das entregas", () => {
   it("vence exatamente após dois dias, não antes", () => {
@@ -26,9 +26,10 @@ describe("situação das entregas", () => {
   it("Desmarcar todos remove as entregas filtradas da seleção", () => {
     expect(selectVisibleEntregas(["a", "b", "c"], ["a", "b"], false)).toEqual(["c"]);
   });
-  it("somente o administrador pode alterar a situação", () => {
+  it("administrador e equipe de apoio podem alterar a situação", () => {
     expect(canManageEntregaStatus("admin")).toBe(true);
-    for (const type of ["colaborador", "motorista", "empresa", undefined]) {
+    expect(canManageEntregaStatus("colaborador")).toBe(true);
+    for (const type of ["motorista", "empresa", undefined]) {
       expect(canManageEntregaStatus(type)).toBe(false);
     }
   });
@@ -36,6 +37,23 @@ describe("situação das entregas", () => {
     expect(entregaVisibilityQuery("admin")).toBe("");
     expect(entregaVisibilityQuery("motorista")).toBe("&active=eq.true");
     expect(entregaVisibilityQuery("empresa")).toBe("&active=eq.true");
-    expect(entregaVisibilityQuery("colaborador")).toBe("&active=eq.true");
+    expect(entregaVisibilityQuery("colaborador")).toBe("");
+  });
+});
+describe("permissão por criador", () => {
+  it("admin edita qualquer entrega", () => {
+    expect(canEditEntrega({ id: "a", type: "admin" }, { created_by: "x" })).toBe(true);
+  });
+  it("equipe de apoio edita só as próprias", () => {
+    expect(canEditEntrega({ id: "c", type: "colaborador" }, { created_by: "c" })).toBe(true);
+    expect(canEditEntrega({ id: "c", type: "colaborador" }, { created_by: "x" })).toBe(false);
+    expect(canEditEntrega({ id: "c", type: "colaborador" }, { created_by: null })).toBe(false);
+  });
+  it("motorista não edita", () => {
+    expect(canEditEntrega({ id: "m", type: "motorista" }, { created_by: "m" })).toBe(false);
+  });
+  it("ativas aparecem antes das inativas", () => {
+    const r = sortActiveFirst([{ id: 1, active: false }, { id: 2, active: true }, { id: 3, active: false }, { id: 4, active: true }]);
+    expect(r.map((x) => x.id)).toEqual([2, 4, 1, 3]);
   });
 });

@@ -103,8 +103,8 @@ export function UserChatPanel({ me, initialContactId }: Props) {
             <div className="text-sm font-semibold">Atendimento</div>
             <div className="text-xs text-muted-foreground">
               {me.type === "colaborador"
-                ? "Fale com usuários, o administrador ou outros colaboradores"
-                : "Fale com o administrador ou um colaborador"}
+                ? "Fale com usuários, o administrador ou a equipe de apoio"
+                : "Fale com o administrador ou a equipe de apoio"}
             </div>
             <Input
               value={query}
@@ -147,7 +147,7 @@ export function UserChatPanel({ me, initialContactId }: Props) {
                 s.type === "admin"
                   ? "Admin"
                   : s.type === "colaborador"
-                    ? "Colaborador"
+                    ? "Equipe de apoio"
                     : s.type === "empresa"
                       ? "Empresa"
                       : "Motorista";

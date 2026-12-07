@@ -10,8 +10,24 @@ export function entregaHasExpired(createdAt: string, now: number = Date.now()): 
   return new Date(createdAt).getTime() <= now - ENTREGA_LIFETIME_MS;
 }
 
+/** Admin e equipe de apoio (tipo interno "colaborador") gerenciam entregas. */
 export function canManageEntregaStatus(type: string | undefined): boolean {
-  return type === "admin";
+  return type === "admin" || type === "colaborador";
+}
+
+/** Admin altera qualquer entrega; a equipe de apoio só as que ela mesma criou. */
+export function canEditEntrega(
+  user: { id: string; type: string } | null | undefined,
+  entrega: { created_by?: string | null },
+): boolean {
+  if (!user) return false;
+  if (user.type === "admin") return true;
+  return user.type === "colaborador" && !!entrega.created_by && entrega.created_by === user.id;
+}
+
+/** Ativas sempre antes das inativas, mantendo a ordem escolhida dentro de cada grupo. */
+export function sortActiveFirst<T extends { active: boolean }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => Number(b.active) - Number(a.active));
 }
 
 export function entregaVisibilityQuery(type: string): string {

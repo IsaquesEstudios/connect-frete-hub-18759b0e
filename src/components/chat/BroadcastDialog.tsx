@@ -35,7 +35,7 @@ function audienceLabel(kind: AudienceKind, tagLabel?: string) {
   if (kind === "all") return "Todos os usuários";
   if (kind === "empresas") return "Empresas";
   if (kind === "motoristas") return "Motoristas";
-  if (kind === "colaboradores") return "Colaboradores";
+  if (kind === "colaboradores") return "Equipe de apoio";
   return `Tag: ${tagLabel ?? "—"}`;
 }
 
@@ -314,7 +314,7 @@ export function BroadcastDialog({
                   <SelectItem value="all">Todos os usuários</SelectItem>
                   <SelectItem value="empresas">Empresas</SelectItem>
                   <SelectItem value="motoristas">Motoristas</SelectItem>
-                  <SelectItem value="colaboradores">Colaboradores</SelectItem>
+                  <SelectItem value="colaboradores">Equipe de apoio</SelectItem>
                   <SelectItem value="tag" disabled={tags.length === 0}>
                     Por tag
                   </SelectItem>

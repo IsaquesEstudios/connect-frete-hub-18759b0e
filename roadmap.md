@@ -8,3 +8,7 @@
 - [x] Permitir ao administrador desativar e reativar uma entrega (código e testes prontos).
 - [ ] Aplicar a coluna de situação no banco externo (consulta confirmou que active ainda não existe; incluída em entregas-regras.sql).
 - [ ] Conferir desativação e leitura pela tela com uma conta de administrador (sem sessão disponível).
+## Ajustes de entregas (dez/2026)
+- [x] "Equipe de apoio", permissões por criador, cadastro em massa, contatos, filtros com quantidade e no link, ordenação, celular, nova tentativa de login
+- [ ] Usuário roda docs/sql/entregas-lote-contato.sql no banco do site e publica no Coolify
+- [ ] Filtros de chat "Não lidas" / "Pessoas online" (aguardando confirmação)

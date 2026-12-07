@@ -1,9 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Copy, FileDown, FileSpreadsheet, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Copy, FileDown, FileSpreadsheet, Link2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
-import { canManageEntregaStatus, matchesEntregaStatus, selectVisibleEntregas, type EntregaStatusFilter } from "@/lib/entregas-status";
+import { canEditEntrega, canManageEntregaStatus, sortActiveFirst, matchesEntregaStatus, selectVisibleEntregas, type EntregaStatusFilter } from "@/lib/entregas-status";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -21,14 +21,18 @@ import {
   deleteEntrega,
   listEntregas,
   saveEntrega,
+  saveEntregasBulk,
   type Entrega,
 } from "@/lib/data/entregas.functions";
 import {
   EMPTY_ENTREGA,
   entregaText,
   gerarCodigo,
+  ENTREGA_CONTENT_FIELDS,
   parseEntregaText,
+  parseEntregasBulk,
   type EntregaFields,
+  type TextField,
 } from "@/lib/entregas-parse";
 import {
   CARROCERIAS,
@@ -39,7 +43,26 @@ import {
   type Municipio,
 } from "@/lib/br-locations";
 
+type EntregasSearch = {
+  q?: string; eo?: string; co?: string; ed?: string; cd?: string; veic?: string; carr?: string;
+  cod?: string; status?: EntregaStatusFilter; de?: string; ate?: string; ordem?: Ordem; criador?: string;
+};
+type Ordem = "recentes" | "antigas" | "estado";
+const SEARCH_KEYS = ["q", "eo", "co", "ed", "cd", "veic", "carr", "cod", "de", "ate", "criador"] as const;
+
 export const Route = createFileRoute("/_app/entregas")({
+  validateSearch: (search: Record<string, unknown>): EntregasSearch => {
+    const out: EntregasSearch = {};
+    for (const k of SEARCH_KEYS) {
+      const v = search[k];
+      if (typeof v === "string" && v) out[k] = v;
+    }
+    const st = search["status"];
+    if (st === "todos" || st === "ativos" || st === "inativos") out.status = st;
+    const o = search["ordem"];
+    if (o === "recentes" || o === "antigas" || o === "estado") out.ordem = o;
+    return out;
+  },
   head: () => ({
     meta: [
       { title: "Entregas — SV Logística" },
@@ -70,34 +93,34 @@ function fmt(iso: string) {
   });
 }
 
-type Filters = {
-  busca: string;
-  estadoOrigem: string;
-  cidadeOrigem: string;
-  estadoDestino: string;
-  cidadeDestino: string;
-  codigo: string;
-};
-const EMPTY_FILTERS: Filters = {
-  busca: "",
-  estadoOrigem: "",
-  cidadeOrigem: "",
-  estadoDestino: "",
-  cidadeDestino: "",
-  codigo: "",
-};
+/** Valores existentes com a quantidade de entregas: [["PE", 45], ...]. */
+function countBy(rows: Entrega[], pick: (r: Entrega) => string): [string, number][] {
+  const m = new Map<string, number>();
+  for (const r of rows) {
+    const v = (pick(r) ?? "").trim();
+    if (v) m.set(v, (m.get(v) ?? 0) + 1);
+  }
+  return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], "pt-BR"));
+}
+
+const selectCls = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
 
 function EntregasPage() {
   const { user } = useAuth();
-  const isAdmin = user?.type === "admin" || user?.type === "colaborador";
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
   const managesStatus = canManageEntregaStatus(user?.type);
-  const [status, setStatus] = useState<EntregaStatusFilter>("todos");
+  const isAdmin = managesStatus;
+  const status: EntregaStatusFilter = search.status ?? "todos";
+  const ordem: Ordem = search.ordem ?? "recentes";
   const [selected, setSelected] = useState<string[]>([]);
   const [rows, setRows] = useState<Entrega[]>([]);
   const [loading, setLoading] = useState(true);
   const [municipios, setMunicipios] = useState<Municipio[]>([]);
-  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [editing, setEditing] = useState<{ id?: string; fields: EntregaFields } | null>(null);
+
+  const setParam = (k: keyof EntregasSearch, v: string) =>
+    void navigate({ to: ".", replace: true, search: (prev) => ({ ...prev, [k]: v || undefined }) });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -115,24 +138,40 @@ function EntregasPage() {
     loadMunicipios().then(setMunicipios).catch(() => undefined);
   }, [load]);
 
-  const ufs = useMemo(() => listUFs(municipios), [municipios]);
+  const ufsO = useMemo(() => countBy(rows, (r) => r.estado_origem), [rows]);
+  const ufsD = useMemo(() => countBy(rows, (r) => r.estado_destino), [rows]);
+  const cidO = useMemo(() => countBy(rows.filter((r) => !search.eo || r.estado_origem === search.eo), (r) => r.cidade_origem), [rows, search.eo]);
+  const cidD = useMemo(() => countBy(rows.filter((r) => !search.ed || r.estado_destino === search.ed), (r) => r.cidade_destino), [rows, search.ed]);
+  const veics = useMemo(() => countBy(rows, (r) => r.veiculo), [rows]);
+  const carrs = useMemo(() => countBy(rows, (r) => r.carroceria), [rows]);
 
   const filtered = useMemo(() => {
-    const f = filters;
-    return rows.filter((r) => {
+    const f = search;
+    const de = f.de ? new Date(`${f.de}T00:00:00`).getTime() : null;
+    const ate = f.ate ? new Date(`${f.ate}T23:59:59`).getTime() : null;
+    const list = rows.filter((r) => {
       if (managesStatus && !matchesEntregaStatus(r.active, status)) return false;
-      if (f.estadoOrigem && norm(r.estado_origem) !== norm(f.estadoOrigem)) return false;
-      if (f.estadoDestino && norm(r.estado_destino) !== norm(f.estadoDestino)) return false;
-      if (f.cidadeOrigem && !norm(r.cidade_origem).includes(norm(f.cidadeOrigem))) return false;
-      if (f.cidadeDestino && !norm(r.cidade_destino).includes(norm(f.cidadeDestino))) return false;
-      if (f.codigo && !norm(r.codigo).includes(norm(f.codigo))) return false;
-      if (f.busca) {
-        const hay = norm(Object.values(r).join(" "));
-        if (!hay.includes(norm(f.busca))) return false;
-      }
+      if (f.eo && r.estado_origem !== f.eo) return false;
+      if (f.ed && r.estado_destino !== f.ed) return false;
+      if (f.co && r.cidade_origem !== f.co) return false;
+      if (f.cd && r.cidade_destino !== f.cd) return false;
+      if (f.veic && r.veiculo !== f.veic) return false;
+      if (f.carr && r.carroceria !== f.carr) return false;
+      if (f.criador && r.created_by !== f.criador) return false;
+      const t = new Date(r.created_at).getTime();
+      if (de !== null && t < de) return false;
+      if (ate !== null && t > ate) return false;
+      if (f.cod && !norm(r.codigo).includes(norm(f.cod))) return false;
+      if (f.q && !norm(Object.values(r).join(" ")).includes(norm(f.q))) return false;
       return true;
     });
-  }, [rows, filters, managesStatus, status]);
+    list.sort((a, b) => {
+      if (ordem === "estado") return `${a.estado_origem}${a.cidade_origem}`.localeCompare(`${b.estado_origem}${b.cidade_origem}`, "pt-BR");
+      const d = new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      return ordem === "antigas" ? -d : d;
+    });
+    return sortActiveFirst(list);
+  }, [rows, search, managesStatus, status, ordem]);
 
   const copy = async (text: string, msg = "Dados copiados.") => {
     try {
@@ -177,48 +216,81 @@ function EntregasPage() {
     doc.save("entregas-svlogistica.pdf");
   };
 
-  const set = (k: keyof Filters) => (e: React.ChangeEvent<HTMLInputElement>) =>
-    setFilters((f) => ({ ...f, [k]: e.target.value }));
+  const sel = (k: keyof EntregasSearch, label: string, opts: [string, number][]) => (
+    <div className="space-y-1">
+      <Label htmlFor={`f-${k}`}>{label}</Label>
+      <select id={`f-${k}`} className={selectCls} value={search[k] ?? ""} onChange={(e) => setParam(k, e.target.value)}>
+        <option value="">Selecionar..</option>
+        {opts.map(([v, n]) => <option key={v} value={v}>{v} ({n})</option>)}
+      </select>
+    </div>
+  );
+
+  const copyLink = (extra?: Partial<EntregasSearch>) => {
+    const url = new URL(window.location.href);
+    if (extra) for (const [k, v] of Object.entries(extra)) if (v) url.searchParams.set(k, v);
+    void copy(url.toString(), "Link copiado.");
+  };
 
   return (
     <div className="grid gap-6 p-4 md:p-6 lg:grid-cols-[260px_minmax(0,1fr)]">
-      <datalist id="ent-ufs">
-        {ufs.map((u) => (
-          <option key={u.uf} value={u.uf}>{u.nome}</option>
-        ))}
-      </datalist>
-
       <aside className="space-y-3 rounded-xl border border-border bg-card p-4 lg:sticky lg:top-4 lg:self-start">
         <h2 className="font-semibold">Filtros</h2>
         <div className="space-y-1">
           <Label htmlFor="f-busca">Buscar</Label>
-          <Input id="f-busca" placeholder="Qualquer dado da entrega" value={filters.busca} onChange={set("busca")} />
+          <Input id="f-busca" placeholder="Qualquer dado da entrega" value={search.q ?? ""} onChange={(e) => setParam("q", e.target.value)} />
+        </div>
+        {sel("eo", "Estado de origem", ufsO)}
+        {sel("co", "Cidade de origem", cidO)}
+        {sel("ed", "Estado de destino", ufsD)}
+        {sel("cd", "Cidade de destino", cidD)}
+        {sel("veic", "Tipo de veículo", veics)}
+        {sel("carr", "Tipo de carroceria", carrs)}
+        <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-1">
+            <Label htmlFor="f-de">Lançada de</Label>
+            <Input id="f-de" type="date" value={search.de ?? ""} onChange={(e) => setParam("de", e.target.value)} />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="f-ate">Até</Label>
+            <Input id="f-ate" type="date" value={search.ate ?? ""} onChange={(e) => setParam("ate", e.target.value)} />
+          </div>
         </div>
         <div className="space-y-1">
-          <Label htmlFor="f-eo">Estado de origem</Label>
-          <Input id="f-eo" list="ent-ufs" value={filters.estadoOrigem} onChange={set("estadoOrigem")} />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="f-co">Cidade de origem</Label>
-          <Input id="f-co" value={filters.cidadeOrigem} onChange={set("cidadeOrigem")} />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="f-ed">Estado de destino</Label>
-          <Input id="f-ed" list="ent-ufs" value={filters.estadoDestino} onChange={set("estadoDestino")} />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="f-cd">Cidade de destino</Label>
-          <Input id="f-cd" value={filters.cidadeDestino} onChange={set("cidadeDestino")} />
+          <Label htmlFor="f-ordem">Ordenar por</Label>
+          <select id="f-ordem" className={selectCls} value={ordem} onChange={(e) => setParam("ordem", e.target.value === "recentes" ? "" : e.target.value)}>
+            <option value="recentes">Lançamento (mais recentes)</option>
+            <option value="antigas">Data (mais antigas)</option>
+            <option value="estado">Estado de origem</option>
+          </select>
         </div>
         {isAdmin && (
           <div className="space-y-1">
             <Label htmlFor="f-cod">Código</Label>
-            <Input id="f-cod" placeholder="Digite o código" value={filters.codigo} onChange={set("codigo")} />
+            <Input id="f-cod" placeholder="Digite o código" value={search.cod ?? ""} onChange={(e) => setParam("cod", e.target.value)} />
           </div>
         )}
-        <Button variant="outline" className="w-full" onClick={() => { setFilters(EMPTY_FILTERS); setStatus("todos"); }}>
+        {isAdmin && user && (
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox checked={search.criador === user.id} onCheckedChange={(c) => setParam("criador", c === true ? user.id : "")} />
+            Somente minhas entregas
+          </label>
+        )}
+        <Button variant="outline" className="w-full" onClick={() => void navigate({ to: ".", replace: true, search: {} })}>
           Limpar filtros
         </Button>
+        <Button variant="outline" className="w-full" onClick={() => copyLink()}>
+          <Link2 className="mr-2 h-4 w-4" /> Copiar link dos filtros
+        </Button>
+        {isAdmin && user && (
+          <Button variant="outline" className="w-full" onClick={() => {
+            const url = new URL("/entregas", window.location.origin);
+            url.searchParams.set("criador", user.id);
+            void copy(url.toString(), "Link das suas entregas copiado.");
+          }}>
+            <Link2 className="mr-2 h-4 w-4" /> Link das minhas entregas
+          </Button>
+        )}
         {isAdmin && (
           <Button
             variant="outline"
@@ -270,7 +342,7 @@ function EntregasPage() {
                 ["ativos", "Ativos", "bg-delivery-active hover:bg-delivery-active/90 text-delivery-action-foreground"],
                 ["inativos", "Inativos", "bg-delivery-inactive hover:bg-delivery-inactive/90 text-delivery-warning-foreground"],
               ] as const).map(([value, label, color]) => (
-                <Button key={value} size="sm" className={`h-8 min-w-20 rounded-sm px-4 ${color} ${status === value ? "ring-2 ring-ring ring-offset-2 ring-offset-background" : ""}`} aria-pressed={status === value} onClick={() => setStatus(value)}>{label}</Button>
+                <Button key={value} size="sm" className={`h-8 min-w-20 rounded-sm px-4 ${color} ${status === value ? "ring-2 ring-ring ring-offset-2 ring-offset-background" : ""}`} aria-pressed={status === value} onClick={() => setParam("status", value === "todos" ? "" : value)}>{label}</Button>
               ))}
               <Button size="sm" className="h-8 rounded-sm bg-delivery-select px-4 text-delivery-action-foreground hover:bg-delivery-select/90" disabled={!filtered.length} onClick={() => setSelected((prev) => selectVisibleEntregas(prev, filtered.map((r) => r.id), true))}>
                 Marcar Todos
@@ -297,7 +369,7 @@ function EntregasPage() {
                 <div className="flex items-start justify-between gap-2">
                   {managesStatus && <Checkbox className="relative z-10 mt-1" aria-label={`Selecionar entrega ${r.codigo}`} checked={selected.includes(r.id)} onCheckedChange={(checked) => setSelected((prev) => selectVisibleEntregas(prev, [r.id], checked === true))} />}
                   <div className="min-w-0">
-                    <p className="truncate font-semibold">
+                    <p className="break-words font-semibold">
                       {r.cidade_origem}/{r.estado_origem} → {r.cidade_destino}/{r.estado_destino}
                     </p>
                     <p className="text-xs text-muted-foreground">Cód. {r.codigo} · {fmt(r.created_at)}</p>
@@ -310,12 +382,12 @@ function EntregasPage() {
                 {r.material && <p className="text-sm"><span className="text-muted-foreground">Material:</span> {r.material}</p>}
                 {r.valor && <p className="text-sm"><span className="text-muted-foreground">Valor:</span> {r.valor}</p>}
                 {r.forma_pagamento && <p className="text-sm"><span className="text-muted-foreground">Pagamento:</span> {r.forma_pagamento}</p>}
-                {isAdmin && (
+                {canEditEntrega(user, r) && (
                   <div className="relative z-10 flex gap-1 pt-1">
                     <Button size="icon" variant="ghost" title="Copiar dados" onClick={() => copy(entregaText(r))}>
                       <Copy className="h-4 w-4" />
                     </Button>
-                    <Button size="icon" variant="ghost" title="Editar" onClick={() => setEditing({ id: r.id, fields: { ...EMPTY_ENTREGA, ...Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v ?? ""])) } as EntregaFields })}>
+                    <Button size="icon" variant="ghost" title="Editar" onClick={() => setEditing({ id: r.id, fields: { ...EMPTY_ENTREGA, ...Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v ?? ""])), contato_whatsapp: r.contato_whatsapp !== false, contato_sistema: r.contato_sistema !== false } as EntregaFields })}>
                       <Pencil className="h-4 w-4" />
                     </Button>
                     <Button size="icon" variant="ghost" title="Excluir" onClick={() => void remove(r)}>
@@ -357,6 +429,7 @@ function EntregaDialog({
 }) {
   const [f, setF] = useState<EntregaFields>(initial.fields);
   const [paste, setPaste] = useState("");
+  const [bulk, setBulk] = useState<Partial<EntregaFields>[]>([]);
   const [saving, setSaving] = useState(false);
   const ufs = useMemo(() => listUFs(municipios), [municipios]);
   const ufCode = (v: string) => {
@@ -366,10 +439,17 @@ function EntregaDialog({
   const citiesO = useMemo(() => citiesByUF(municipios, ufCode(f.estado_origem)), [municipios, f.estado_origem, ufs]);
   const citiesD = useMemo(() => citiesByUF(municipios, ufCode(f.estado_destino)), [municipios, f.estado_destino, ufs]);
 
-  const up = (k: keyof EntregaFields) => (e: React.ChangeEvent<HTMLInputElement>) =>
+  const up = (k: TextField) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setF((p) => ({ ...p, [k]: e.target.value }));
 
   const applyPaste = () => {
+    const blocks = parseEntregasBulk(paste);
+    if (blocks.length > 1) {
+      setBulk(blocks);
+      toast.success(`${blocks.length} entregas encontradas no texto.`);
+      return;
+    }
+    setBulk([]);
     const parsed = parseEntregaText(paste);
     const n = Object.keys(parsed).length;
     if (n === 0) {
@@ -380,7 +460,37 @@ function EntregaDialog({
     toast.success(`${n} campo(s) preenchido(s).`);
   };
 
+  const hasContent = (e: Partial<EntregaFields>) =>
+    ENTREGA_CONTENT_FIELDS.some((k) => (e[k] ?? "").trim() !== "");
+
+  const saveBulk = async () => {
+    if (!f.contato_whatsapp && !f.contato_sistema) return toast.error("Escolha pelo menos uma forma de contato.");
+    const entregas = bulk.filter(hasContent).map((b) => ({
+      ...EMPTY_ENTREGA,
+      ...b,
+      codigo: (b.codigo ?? "").trim() || gerarCodigo(),
+      estado_origem: ufCode(b.estado_origem ?? ""),
+      estado_destino: ufCode(b.estado_destino ?? ""),
+      contato_whatsapp: f.contato_whatsapp,
+      contato_sistema: f.contato_sistema,
+    }));
+    if (!entregas.length) return toast.error("Nenhuma entrega com dados para cadastrar.");
+    setSaving(true);
+    try {
+      const r = await saveEntregasBulk({ data: { accessToken: await token(), entregas } });
+      toast.success(`${r.created} entrega(s) cadastrada(s).${r.skipped ? ` ${r.skipped} já existiam e foram ignoradas.` : ""}`);
+      onSaved();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const save = async () => {
+    if (bulk.length > 1) return saveBulk();
+    if (!hasContent(f)) return toast.error("Preencha pelo menos um dado da entrega além do código.");
+    if (!f.contato_whatsapp && !f.contato_sistema) return toast.error("Escolha pelo menos uma forma de contato.");
     const fields = {
       ...f,
       codigo: f.codigo.trim() || gerarCodigo(),
@@ -399,7 +509,7 @@ function EntregaDialog({
     }
   };
 
-  const field = (id: keyof EntregaFields, label: string, list?: string, placeholder = "Selecionar...") => (
+  const field = (id: TextField, label: string, list?: string, placeholder = "Selecionar...") => (
     <div className="space-y-1">
       <Label htmlFor={`e-${id}`}>{label}</Label>
       <Input id={`e-${id}`} list={list} placeholder={placeholder} value={f[id]} onChange={up(id)} autoComplete="off" />
@@ -431,10 +541,28 @@ function EntregaDialog({
             <Button type="button" variant="secondary" size="sm" onClick={applyPaste}>
               Preencher campos
             </Button>
+            {bulk.length > 1 && (
+              <p className="text-sm font-medium">
+                {bulk.length} entregas serão cadastradas de uma vez.{" "}
+                <button type="button" className="underline" onClick={() => setBulk([])}>Cancelar</button>
+              </p>
+            )}
           </div>
         )}
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="flex flex-wrap gap-4 rounded-lg border border-border p-3 text-sm">
+          <span className="font-medium">Contato:</span>
+          <label className="flex items-center gap-2">
+            <Checkbox checked={f.contato_whatsapp} onCheckedChange={(c) => setF((p) => ({ ...p, contato_whatsapp: c === true }))} />
+            WhatsApp
+          </label>
+          <label className="flex items-center gap-2">
+            <Checkbox checked={f.contato_sistema} onCheckedChange={(c) => setF((p) => ({ ...p, contato_sistema: c === true }))} />
+            Falar pelo sistema
+          </label>
+        </div>
+
+        {bulk.length <= 1 && <div className="grid gap-3 sm:grid-cols-2">
           {field("estado_origem", "Estado de origem", "e-ufs")}
           {field("cidade_origem", "Cidade de origem", "e-cid-o")}
           {field("estado_destino", "Estado de destino", "e-ufs")}
@@ -446,10 +574,10 @@ function EntregaDialog({
           {field("valor", "Valor", undefined, "Ex.: 11,00 (a combinar)")}
           {field("forma_pagamento", "Forma de pagamento", undefined, "Ex.: PIX")}
           {field("codigo", "Código do cliente", undefined, "Gerado automaticamente")}
-        </div>
+        </div>}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancelar</Button>
-          <Button onClick={() => void save()} disabled={saving}>{saving ? "Salvando…" : "Salvar"}</Button>
+          <Button onClick={() => void save()} disabled={saving}>{saving ? "Salvando…" : bulk.length > 1 ? `Cadastrar ${bulk.length} entregas` : "Salvar"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -3,7 +3,7 @@ import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { EXT_SUPABASE_URL } from "@/integrations/supabase/external-config";
 import { entregaSchema, sameEntregaContent, type EntregaFields } from "@/lib/entregas-parse";
-import { canManageEntregaStatus, entregaExpirationCutoff, entregaVisibilityQuery } from "@/lib/entregas-status";
+import { canEditEntrega, canManageEntregaStatus, entregaExpirationCutoff, entregaVisibilityQuery } from "@/lib/entregas-status";
 
 export type Entrega = {
   id: string;
@@ -18,6 +18,8 @@ export type Entrega = {
   forma_pagamento: string;
   peso: string;
   material: string;
+  contato_whatsapp?: boolean | null;
+  contato_sistema?: boolean | null;
   created_by?: string | null;
   created_at: string;
   active: boolean;
@@ -69,8 +71,19 @@ async function requireUser(key: string, fallbackToken?: string): Promise<{ id: s
 async function requireAdmin(key: string, token?: string) {
   const p = await requireUser(key, token);
   if (p.type !== "admin" && p.type !== "colaborador")
-    throw new Error("Apenas o administrador ou colaborador pode cadastrar ou alterar entregas.");
+    throw new Error("Apenas o administrador ou a equipe de apoio pode cadastrar ou alterar entregas.");
   return p;
+}
+
+/** Garante que a equipe de apoio só altere as entregas que ela mesma criou. */
+async function requireOwnEntrega(key: string, me: { id: string; type: string }, id: string): Promise<void> {
+  const res = await fetch(`${EXT_SUPABASE_URL}/rest/v1/entregas?id=eq.${encodeURIComponent(id)}&select=created_by&limit=1`, {
+    headers: headers(key),
+  });
+  if (!res.ok) throw new Error(`Não foi possível verificar a entrega. ${await readError(res)}`);
+  const row = ((await res.json()) as { created_by: string | null }[])[0];
+  if (!row) throw new Error("Entrega não encontrada.");
+  if (!canEditEntrega(me, row)) throw new Error("Você só pode alterar as entregas que você cadastrou.");
 }
 
 async function expireEntregas(key: string): Promise<void> {
@@ -119,6 +132,7 @@ export const saveEntrega = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const key = serviceKey();
     const me = await requireAdmin(key, data.accessToken);
+    if (data.id) await requireOwnEntrega(key, me, data.id);
     await expireEntregas(key);
     await rejectDuplicateEntrega(key, data.entrega, data.id);
     const url = data.id
@@ -134,11 +148,35 @@ export const saveEntrega = createServerFn({ method: "POST" })
     return rows[0] ?? null;
   });
 
+/** Cadastro em massa: blocos repetidos no mesmo envio viram entregas separadas. */
+export const saveEntregasBulk = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    z.object({ accessToken: z.string().optional(), entregas: z.array(entregaSchema).min(1).max(200) }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const key = serviceKey();
+    const me = await requireAdmin(key, data.accessToken);
+    await expireEntregas(key);
+    const existing = await readEntregas(key, "");
+    const novas = data.entregas.filter((e) => !existing.some((row) => sameEntregaContent(row, e)));
+    const skipped = data.entregas.length - novas.length;
+    if (!novas.length) return { created: 0, skipped };
+    const lote = crypto.randomUUID();
+    const res = await fetch(`${EXT_SUPABASE_URL}/rest/v1/entregas`, {
+      method: "POST",
+      headers: { ...headers(key), Prefer: "return=minimal" },
+      body: JSON.stringify(novas.map((e) => ({ ...e, created_by: me.id, lote }))),
+    });
+    if (!res.ok) throw new Error(`Não foi possível salvar as entregas. ${await readError(res)}`);
+    return { created: novas.length, skipped };
+  });
+
 export const deleteEntrega = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ accessToken: z.string().optional(), id: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
     const key = serviceKey();
-    await requireAdmin(key, data.accessToken);
+    const me = await requireAdmin(key, data.accessToken);
+    await requireOwnEntrega(key, me, data.id);
     const res = await fetch(`${EXT_SUPABASE_URL}/rest/v1/entregas?id=eq.${data.id}`, {
       method: "DELETE",
       headers: headers(key),
@@ -179,7 +217,8 @@ export const setEntregaActive = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const key = serviceKey();
     const me = await requireUser(key, data.accessToken);
-    if (!canManageEntregaStatus(me.type)) throw new Error("Apenas o administrador pode ativar ou desativar entregas.");
+    if (!canManageEntregaStatus(me.type)) throw new Error("Apenas o administrador ou a equipe de apoio pode ativar ou desativar entregas.");
+    await requireOwnEntrega(key, me, data.id);
     const res = await fetch(`${EXT_SUPABASE_URL}/rest/v1/entregas?id=eq.${data.id}`, {
       method: "PATCH",
       headers: { ...headers(key), Prefer: "return=representation" },

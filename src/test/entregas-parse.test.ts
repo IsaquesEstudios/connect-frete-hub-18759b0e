@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_ENTREGA, entregaSchema, parseEntregaText } from "../lib/entregas-parse";
+import { EMPTY_ENTREGA, entregaSchema, parseEntregaText, parseEntregasBulk } from "../lib/entregas-parse";
 
 describe("cadastro de entregas incompletas", () => {
   it("aceita somente os dados colados sem inventar os campos ausentes", () => {
@@ -80,5 +80,25 @@ describe("parseEntregaText — formato com traço", () => {
   });
   it("funciona com as linhas em outra ordem", () => {
     expect(parseEntregaText([...texto].reverse().join("\n"))).toEqual(esperado);
+  });
+});
+
+describe("cadastro em massa e entrega vazia", () => {
+  it("separa blocos por linha em branco", () => {
+    const t = "ORIGEM - ARARIPINA-PE\nDESTINO - CURITIBA-PR\n\nORIGEM - IPUBI-PE\nDESTINO - CUIABA-MT";
+    const r = parseEntregasBulk(t);
+    expect(r).toHaveLength(2);
+    expect(r[1]?.cidade_origem).toBe("IPUBI");
+  });
+  it("blocos repetidos viram entregas separadas", () => {
+    const b = "ORIGEM - ARARIPINA-PE\nDESTINO - CURITIBA-PR";
+    expect(parseEntregasBulk(`${b}\n${b}\n${b}`)).toHaveLength(3);
+  });
+  it("não aceita entrega vazia", () => {
+    expect(() => entregaSchema.parse({ codigo: "TT1000" })).toThrow();
+  });
+  it("exige ao menos uma forma de contato", () => {
+    expect(() => entregaSchema.parse({ codigo: "TT1", material: "Gesso", contato_whatsapp: false, contato_sistema: false })).toThrow();
+    expect(entregaSchema.parse({ codigo: "TT1", material: "Gesso", contato_whatsapp: false }).contato_sistema).toBe(true);
   });
 });

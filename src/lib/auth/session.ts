@@ -231,11 +231,29 @@ export function onSessionChange(cb: () => void) {
   };
 }
 
+/** Repete chamadas de autenticação que falham por instabilidade de rede. */
+async function withNetworkRetry<T extends { error: unknown }>(fn: () => Promise<T>): Promise<T> {
+  let last: T | undefined;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, 800 * attempt));
+    try {
+      last = await fn();
+    } catch (e) {
+      if (attempt === 2) throw e;
+      continue;
+    }
+    const err = last.error as { name?: string; message?: string; status?: number } | null;
+    const retryable = !!err && (err.name === "AuthRetryableFetchError" || /network|failed to fetch|load failed|timeout/i.test(err.message ?? "") || (err.status ?? 0) >= 500);
+    if (!retryable) return last;
+  }
+  return last as T;
+}
+
 export async function login(email: string, password: string): Promise<User> {
-  const { data, error } = await supabase.auth.signInWithPassword({
+  const { data, error } = await withNetworkRetry(() => supabase.auth.signInWithPassword({
     email: email.trim().toLowerCase(),
     password,
-  });
+  }));
   if (error) throw new Error(translateAuthError(error));
   if (!data.user) throw new Error("Falha no login. Tente novamente.");
   const u = withAuthEmail(await loadProfile(data.user.id, { fresh: true }), data.session);
@@ -272,15 +290,15 @@ export async function createColaborador(input: {
   const adminSession = await getSessionSafely();
   const adminUser = cachedUser;
 
-  const { data, error } = await supabase.auth.signUp({
+  const { data, error } = await withNetworkRetry(() => supabase.auth.signUp({
     email: input.email.trim().toLowerCase(),
     password: input.password,
     options: { emailRedirectTo: window.location.origin },
-  });
+  }));
   if (error) throw new Error(translateAuthError(error));
   if (!data.user) throw new Error("Não foi possível criar o usuário.");
 
-  if (!data.session?.access_token) throw new Error("Sessão do novo colaborador não foi criada.");
+  if (!data.session?.access_token) throw new Error("Sessão do novo membro da equipe de apoio não foi criada.");
   const insErr = await insertProfileWithNumber({
     id: data.user.id,
     type: "colaborador",
@@ -352,11 +370,11 @@ export async function signup(input: SignupInput): Promise<User> {
     await clearBrokenSession();
   }
 
-  const { data, error } = await supabase.auth.signUp({
+  const { data, error } = await withNetworkRetry(() => supabase.auth.signUp({
     email: input.email.trim().toLowerCase(),
     password: input.password,
     options: { emailRedirectTo: window.location.origin },
-  });
+  }));
   if (error) throw new Error(translateAuthError(error));
   if (!data.user) throw new Error("Não foi possível criar a conta.");
 

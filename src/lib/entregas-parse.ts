@@ -13,7 +13,12 @@ export type EntregaFields = {
   forma_pagamento: string;
   peso: string;
   material: string;
+  contato_whatsapp: boolean;
+  contato_sistema: boolean;
 };
+
+export type TextField = Exclude<keyof EntregaFields, "contato_whatsapp" | "contato_sistema">;
+export type EntregaTextFields = Pick<EntregaFields, TextField>;
 
 export const EMPTY_ENTREGA: EntregaFields = {
   estado_origem: "",
@@ -27,6 +32,8 @@ export const EMPTY_ENTREGA: EntregaFields = {
   forma_pagamento: "",
   peso: "",
   material: "",
+  contato_whatsapp: true,
+  contato_sistema: true,
 };
 
 const optionalField = (max: number) => z.string().trim().max(max).default("");
@@ -44,7 +51,15 @@ export const entregaSchema = z.object({
   forma_pagamento: optionalField(200),
   peso: optionalField(120),
   material: optionalField(300),
-});
+  contato_whatsapp: z.boolean().default(true),
+  contato_sistema: z.boolean().default(true),
+})
+  .refine((e) => ENTREGA_CONTENT_FIELDS.some((f) => e[f].trim() !== ""), {
+    message: "Preencha pelo menos um dado da entrega além do código.",
+  })
+  .refine((e) => e.contato_whatsapp || e.contato_sistema, {
+    message: "Escolha pelo menos uma forma de contato (WhatsApp ou sistema).",
+  });
 
 /** Gera um código de cliente no formato TT0000. */
 export function gerarCodigo(): string {
@@ -60,7 +75,7 @@ export const ENTREGA_CONTENT_FIELDS = [
   "veiculo", "carroceria", "valor", "forma_pagamento", "peso", "material",
 ] as const satisfies readonly (keyof EntregaFields)[];
 
-export function sameEntregaContent(a: EntregaFields, b: EntregaFields): boolean {
+export function sameEntregaContent(a: EntregaTextFields, b: EntregaTextFields): boolean {
   const normalize = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
   return ENTREGA_CONTENT_FIELDS.every((field) => normalize(a[field] ?? "") === normalize(b[field] ?? ""));
 }
@@ -88,27 +103,53 @@ function splitCidadeUf(v: string): { cidade: string; uf: string } {
   return { cidade: v.trim(), uf: "" };
 }
 
+
+function parseLine(raw: string): Partial<Record<TextField, string>> | null {
+  const line = raw.replace(/[*_]/g, "").trim();
+  const m = line.match(/^(.+?)\s*(?::|=|\s[-–]\s|[-–](?=\s))\s*(.+)$/) ?? line.match(/^(.+?)\s*[:\-–=]\s*(.+)$/);
+  if (!m || !m[1] || !m[2]) return null;
+  const target = targetFor(norm(m[1]));
+  const value = m[2].trim();
+  if (!target || !value || /^selecionar\.*$/i.test(value) || /^digite o c[oó]digo\.?$/i.test(value)) return null;
+  if (target === "origem" || target === "destino") {
+    const { cidade, uf } = splitCidadeUf(value);
+    const out: Partial<Record<TextField, string>> = { [target === "origem" ? "cidade_origem" : "cidade_destino"]: cidade };
+    if (uf) out[target === "origem" ? "estado_origem" : "estado_destino"] = uf;
+    return out;
+  }
+  return { [target as TextField]: value };
+}
+
 export function parseEntregaText(text: string): Partial<EntregaFields> {
   const out: Partial<EntregaFields> = {};
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.replace(/[*_]/g, "").trim();
-    const m = line.match(/^(.+?)\s*(?::|=|\s[-–]\s|[-–](?=\s))\s*(.+)$/) ?? line.match(/^(.+?)\s*[:\-–=]\s*(.+)$/);
-    if (!m) continue;
-    const target = targetFor(norm(m[1]));
-    const value = m[2].trim();
-    if (!target || !value || /^selecionar\.*$/i.test(value) || /^digite o c[oó]digo\.?$/i.test(value)) continue;
-    if (target === "origem" || target === "destino") {
-      const { cidade, uf } = splitCidadeUf(value);
-      out[target === "origem" ? "cidade_origem" : "cidade_destino"] = cidade;
-      if (uf) out[target === "origem" ? "estado_origem" : "estado_destino"] = uf;
-    } else {
-      out[target] = value;
-    }
-  }
+  for (const raw of text.split(/\r?\n/)) Object.assign(out, parseLine(raw) ?? {});
   return out;
 }
 
-export function entregaText(e: EntregaFields): string {
+/**
+ * Cadastro em massa: divide o texto em uma entrega por bloco. Um bloco termina numa
+ * linha em branco ou quando um campo já preenchido aparece de novo. Blocos iguais viram
+ * entregas separadas.
+ */
+export function parseEntregasBulk(text: string): Partial<EntregaFields>[] {
+  const blocks: Partial<EntregaFields>[] = [];
+  let cur: Partial<EntregaFields> = {};
+  const flush = () => {
+    if (Object.keys(cur).length) blocks.push(cur);
+    cur = {};
+  };
+  for (const raw of text.split(/\r?\n/)) {
+    if (!raw.trim()) { flush(); continue; }
+    const parsed = parseLine(raw);
+    if (!parsed) continue;
+    if (Object.keys(parsed).some((k) => k in cur)) flush();
+    Object.assign(cur, parsed);
+  }
+  flush();
+  return blocks;
+}
+
+export function entregaText(e: EntregaTextFields): string {
   const v = (s: string | null | undefined) => (s && s.trim()) || "Não informado";
   return [
     `CÓDIGO CLIENTE - ${v(e.codigo)}`,

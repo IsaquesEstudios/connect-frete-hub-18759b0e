@@ -39,7 +39,7 @@ import {
 function perfilLabel(user: User) {
   const perfilEmpresa = (user as { perfilEmpresa?: string }).perfilEmpresa;
   if (user.type === "admin") return "Administrador";
-  if (user.type === "colaborador") return "Colaborador";
+  if (user.type === "colaborador") return "Equipe de apoio";
   if (perfilEmpresa) {
     const map: Record<string, string> = {
       transportador: "Transportadora",

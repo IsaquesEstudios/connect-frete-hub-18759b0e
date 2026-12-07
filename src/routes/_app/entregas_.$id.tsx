@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/loose-client";
 import { useAuth } from "@/lib/auth/useAuth";
 import { getEntrega, setEntregaActive, type Entrega, type EntregaContato } from "@/lib/data/entregas.functions";
-import { canManageEntregaStatus } from "@/lib/entregas-status";
+import { canEditEntrega } from "@/lib/entregas-status";
 
 export const Route = createFileRoute("/_app/entregas_/$id")({
   head: () => ({ meta: [
@@ -87,11 +87,14 @@ function EntregaDetalhe() {
   const msg = `Olá! Tenho interesse na entrega ${e.codigo}: ${e.cidade_origem}/${e.estado_origem} → ${e.cidade_destino}/${e.estado_destino}.`;
   const chatTo = user?.type === "motorista" ? "/motorista" : user?.type === "empresa" ? "/empresa" : null;
   const isSelf = contato?.id === user?.id;
+  const showWa = e.contato_whatsapp !== false && !!contato?.whatsapp;
+  const showChat = e.contato_sistema !== false;
+  const yellow = "bg-delivery-system text-delivery-warning-foreground hover:bg-delivery-system/90";
 
   return (
     <div className="mx-auto max-w-2xl space-y-5 p-4 md:p-6">
       {back}
-      {canManageEntregaStatus(user?.type) && (
+      {canEditEntrega(user, e) && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="font-medium">Situação: {e.active ? "Ativa" : "Inativa"}</p>
           <Button variant={e.active ? "destructive" : "default"} disabled={updating} onClick={() => void toggleActive()}>
@@ -100,7 +103,7 @@ function EntregaDetalhe() {
         </div>
       )}
       <div className="rounded-xl border border-border bg-card p-5">
-        <h1 className="text-xl font-bold">
+        <h1 className="break-words text-xl font-bold">
           {e.cidade_origem}/{e.estado_origem} → {e.cidade_destino}/{e.estado_destino}
         </h1>
         <dl className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -113,22 +116,29 @@ function EntregaDetalhe() {
         </dl>
       </div>
 
-      {contato && !isSelf && (
+      {contato && (showWa || showChat) && (
         <div className="space-y-3 rounded-xl border border-border bg-card p-5">
           <p className="text-sm text-muted-foreground">
             Responsável: <span className="font-medium text-foreground">{contato.name || "Equipe SV Logística"}</span>
           </p>
           <div className="flex flex-col gap-2 sm:flex-row">
-            {contato.whatsapp && (
+            {showWa && (
               <Button asChild className="bg-green-600 text-white hover:bg-green-700">
                 <a href={waLink(contato.whatsapp, msg)} target="_blank" rel="noreferrer">
                   <MessageCircle className="mr-2 h-4 w-4" /> Falar no WhatsApp
                 </a>
               </Button>
             )}
-            {chatTo && (
-              <Button asChild variant="outline">
+            {showChat && chatTo && (
+              <Button asChild className={yellow}>
                 <Link to={chatTo} search={{ c: contato.id }}>
+                  <MessagesSquare className="mr-2 h-4 w-4" /> Falar pelo sistema
+                </Link>
+              </Button>
+            )}
+            {showChat && !chatTo && !isSelf && (user?.type === "admin" || user?.type === "colaborador") && (
+              <Button asChild className={yellow}>
+                <Link to={user.type === "admin" ? "/admin" : "/colaborador"}>
                   <MessagesSquare className="mr-2 h-4 w-4" /> Falar pelo sistema
                 </Link>
               </Button>

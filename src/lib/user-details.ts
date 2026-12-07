@@ -12,7 +12,7 @@ const PERFIL_EMPRESA: Record<string, string> = {
 export function userTypeLabel(t: string): string {
   if (t === "empresa") return "Empresa";
   if (t === "motorista") return "Motorista";
-  if (t === "colaborador") return "Colaborador";
+  if (t === "colaborador") return "Equipe de apoio";
   return "Admin";
 }
 

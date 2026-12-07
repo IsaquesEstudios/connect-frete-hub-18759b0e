@@ -93,7 +93,7 @@ function typeLabel(t: string) {
     case "motorista":
       return "Motorista";
     case "colaborador":
-      return "Colaborador";
+      return "Equipe de apoio";
     case "admin":
       return "Admin";
     default:
@@ -467,7 +467,7 @@ function UsuariosPage() {
                 Motoristas
               </TabsTrigger>
               <TabsTrigger value="colaborador" className="text-xs">
-                Colaboradores
+                Equipe de apoio
               </TabsTrigger>
               <TabsTrigger value="admin" className="text-xs">
                 Admins

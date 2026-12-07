@@ -462,7 +462,7 @@ function ReadOnly({ label, value }: { label: string; value: string }) {
 function profileTypeLabel(type: User["type"]): string {
   if (type === "empresa") return "Empresa";
   if (type === "motorista") return "Motorista";
-  if (type === "colaborador") return "Colaborador";
+  if (type === "colaborador") return "Equipe de apoio";
   return "Admin";
 }
 

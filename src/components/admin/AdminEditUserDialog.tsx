@@ -38,7 +38,7 @@ import type { User, UserProfilePatch, UserType } from "@/lib/data";
 
 function perfilLabel(type: UserType, perfilEmpresa?: string) {
   if (type === "admin") return "Administrador";
-  if (type === "colaborador") return "Colaborador";
+  if (type === "colaborador") return "Equipe de apoio";
   if (perfilEmpresa) {
     const map: Record<string, string> = {
       transportador: "Transportadora",

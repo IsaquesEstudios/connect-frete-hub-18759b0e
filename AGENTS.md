@@ -1,4 +1,5 @@
 <!-- LOVABLE:BEGIN -->
+- Delivery list filters live in the /entregas URL search params so shared links reopen with the same filters.
 > [!IMPORTANT]
 > This project is connected to [Lovable](https://lovable.dev). Avoid rewriting
 > published git history — force pushing, or rebasing/amending/squashing commits
@@ -13,7 +14,7 @@
 ## Technical rules
 
 - Keep delivery input validation in the browser-safe delivery parsing module and reuse it on the server, so partial pasted data follows the same tested validation rules.
-- Keep delivery status filtering, selection and admin-only status checks in the browser-safe status module; enforce visibility on both list and detail server reads so inactive deliveries cannot be opened by other users.
+- Keep delivery status filtering, selection and per-creator edit checks (admin edits all, support staff only their own) in the browser-safe status module; enforce visibility on both list and detail server reads so inactive deliveries cannot be opened by other users.
 - Share delivery content comparison and expiration cutoffs with browser-safe modules; use an external-database trigger for concurrent duplicate protection and SQL-only scheduling for persisted expiration, with authenticated reads/writes as a fallback. Why: concurrent saves and idle periods must not bypass lifecycle rules.
 
 - All database schema changes and queries for app data must run on the external blyx database (`EXT_SUPABASE_*`, accessed via apikey + Bearer of the service key). The Lovable Cloud tools (`supabase--run_sql`, `lovable supabase query`, `lovable auth-session`) target the separate Lovable Cloud project (uvhzlqjvmpuzmgdqbrqv) and do not touch the site's data. Why: the app's client (`loose-client.ts`) and server functions authenticate against blyx, so Cloud-side changes have no effect.

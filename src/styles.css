@@ -70,6 +70,7 @@
   --color-delivery-clear: var(--delivery-clear);
   --color-delivery-action-foreground: var(--delivery-action-foreground);
   --color-delivery-warning-foreground: var(--delivery-warning-foreground);
+  --color-delivery-system: var(--delivery-system);
 }
 
 :root {
@@ -81,6 +82,7 @@
   --delivery-clear: oklch(0.53 0.20 22);
   --delivery-action-foreground: oklch(0.99 0 0);
   --delivery-warning-foreground: oklch(0.28 0.04 80);
+  --delivery-system: oklch(0.86 0.17 95);
   /* SV Logística brand — light theme (white background) */
   --background: oklch(0.99 0 0);
   --foreground: oklch(0.2 0 0);
