@@ -1,5 +1,5 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Megaphone, Pin, PinOff, Search, Settings2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { BroadcastDialog } from "@/components/chat/BroadcastDialog";
@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { repo } from "@/lib/data";
 import { messagePreview } from "@/lib/chat/messagePreview";
+import { shouldHideUnloadedConversation } from "@/lib/chat/conversationVisibility";
 import { formatConversationTime } from "@/lib/chat/formatConversationTime";
 import { homeFor } from "@/lib/auth/session";
 import { useAuth } from "@/lib/auth/useAuth";
@@ -85,10 +86,17 @@ export function StaffPanel({ role }: { role: "admin" | "colaborador" }) {
   );
   const hasMoreConvs = repo.hasMoreConversations?.() ?? false;
   const loadingConvs = repo.isLoadingConversations?.() ?? false;
+  const filterActive = tab !== "todos" || unreadOnly || onlineOnly || tagFilter !== null;
   const filtered = useMemo(() => {
     return conversations.filter((c) => {
-      // Enquanto houver conversas a carregar, sem busca mostra só as já carregadas.
-      if (!query && hasMoreConvs && !c.lastMessage) return false;
+      // A lista geral começa resumida, mas nenhum filtro pode esconder um contato
+      // só porque a última mensagem dele ainda não veio no primeiro lote.
+      if (shouldHideUnloadedConversation({
+        query,
+        filterActive,
+        hasMoreConversations: hasMoreConvs,
+        hasLastMessage: !!c.lastMessage,
+      })) return false;
       if (tab === "empresas" && c.user.type !== "empresa") return false;
       if (tab === "motoristas" && c.user.type !== "motorista") return false;
       if (tab === "colaboradores" && c.user.type !== "colaborador") return false;
@@ -132,8 +140,26 @@ export function StaffPanel({ role }: { role: "admin" | "colaborador" }) {
     return filtered.slice().sort((a, b) => rank(a.user.id) - rank(b.user.id));
   }, [filtered, pinned]);
 
+  // Com uma etiqueta selecionada, completa as prévias que ficaram fora do
+  // primeiro lote. O limite evita disparar centenas de consultas em etiquetas grandes.
+  const previewRequests = useRef(new Map<string, Set<string>>());
+  useEffect(() => {
+    const staffId = user?.id;
+    if (!staffId || !tagFilter) return;
+    const requestKey = `${staffId}:${tagFilter}`;
+    const requested = previewRequests.current.get(requestKey) ?? new Set<string>();
+    previewRequests.current.set(requestKey, requested);
+    const remaining = Math.max(0, 12 - requested.size);
+    if (remaining === 0) return;
 
-
+    const candidates = ordered
+      .filter((c) => !c.lastMessage && !requested.has(c.user.id))
+      .slice(0, remaining);
+    for (const c of candidates) {
+      requested.add(c.user.id);
+      void repo.loadConversationHistory?.(c.user.id, staffId, false);
+    }
+  }, [ordered, tagFilter, user?.id]);
 
   if (!user || user.type !== role) return null;
 
