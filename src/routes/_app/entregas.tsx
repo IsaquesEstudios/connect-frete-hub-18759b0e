@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Copy, FileDown, FileSpreadsheet, Link2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Ban, CheckSquare, Copy, FileDown, FileSpreadsheet, Link2, ListChecks, Pause, Pencil, Plus, RefreshCw, Square, Trash2 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { canEditEntrega, canManageEntregaStatus, sortActiveFirst, matchesEntregaStatus, selectVisibleEntregas, type EntregaStatusFilter } from "@/lib/entregas-status";
 import { Input } from "@/components/ui/input";
@@ -20,6 +20,7 @@ import { useAuth } from "@/lib/auth/useAuth";
 import {
   deleteEntrega,
   listEntregas,
+  setEntregaActive,
   saveEntrega,
   saveEntregasBulk,
   type Entrega,
@@ -138,12 +139,14 @@ function EntregasPage() {
     loadMunicipios().then(setMunicipios).catch(() => undefined);
   }, [load]);
 
-  const ufsO = useMemo(() => countBy(rows, (r) => r.estado_origem), [rows]);
-  const ufsD = useMemo(() => countBy(rows, (r) => r.estado_destino), [rows]);
-  const cidO = useMemo(() => countBy(rows.filter((r) => !search.eo || r.estado_origem === search.eo), (r) => r.cidade_origem), [rows, search.eo]);
-  const cidD = useMemo(() => countBy(rows.filter((r) => !search.ed || r.estado_destino === search.ed), (r) => r.cidade_destino), [rows, search.ed]);
-  const veics = useMemo(() => countBy(rows, (r) => r.veiculo), [rows]);
-  const carrs = useMemo(() => countBy(rows, (r) => r.carroceria), [rows]);
+  // As quantidades seguem a situação escolhida (Ativos/Inativos), para o número bater com a lista.
+  const base = useMemo(() => rows.filter((r) => !managesStatus || matchesEntregaStatus(r.active, status)), [rows, managesStatus, status]);
+  const ufsO = useMemo(() => countBy(base, (r) => r.estado_origem), [base]);
+  const ufsD = useMemo(() => countBy(base, (r) => r.estado_destino), [base]);
+  const cidO = useMemo(() => countBy(base.filter((r) => !search.eo || r.estado_origem === search.eo), (r) => r.cidade_origem), [base, search.eo]);
+  const cidD = useMemo(() => countBy(base.filter((r) => !search.ed || r.estado_destino === search.ed), (r) => r.cidade_destino), [base, search.ed]);
+  const veics = useMemo(() => countBy(base, (r) => r.veiculo), [base]);
+  const carrs = useMemo(() => countBy(base, (r) => r.carroceria), [base]);
 
   const filtered = useMemo(() => {
     const f = search;
@@ -193,6 +196,34 @@ function EntregasPage() {
     }
   };
 
+  const chosen = filtered.filter((r) => selected.includes(r.id) && canEditEntrega(user, r));
+  const [busy, setBusy] = useState(false);
+  const bulkAction = async (kind: "delete" | "off" | "on") => {
+    const targets = kind === "delete" ? chosen : chosen.filter((r) => r.active !== (kind === "on"));
+    if (!targets.length) {
+      toast.error("Marque ao menos uma entrega que você pode alterar.");
+      return;
+    }
+    const label = kind === "delete" ? "Excluir" : kind === "off" ? "Desativar" : "Reativar";
+    if (!confirm(`${label} ${targets.length} entrega(s)?`)) return;
+    setBusy(true);
+    let fail = 0;
+    const t = await token();
+    for (const r of targets) {
+      try {
+        if (kind === "delete") await deleteEntrega({ data: { accessToken: t, id: r.id } });
+        else await setEntregaActive({ data: { accessToken: t, id: r.id, active: kind === "on" } });
+      } catch {
+        fail += 1;
+      }
+    }
+    setBusy(false);
+    setSelected([]);
+    if (fail) toast.error(`${targets.length - fail} de ${targets.length} entrega(s) alteradas.`);
+    else toast.success(`${targets.length} entrega(s) ${kind === "delete" ? "excluída(s)" : kind === "off" ? "desativada(s)" : "reativada(s)"}.`);
+    void load();
+  };
+
   const header = ["Código", "Estado origem", "Cidade origem", "Estado destino", "Cidade destino", "Valor", "Forma de pagamento", "Veículo", "Carroceria", "Peso suportado", "Material", "Cadastro"];
   const toRow = (r: Entrega) => [r.codigo, r.estado_origem, r.cidade_origem, r.estado_destino, r.cidade_destino, r.valor ?? "", r.forma_pagamento ?? "", r.veiculo, r.carroceria, r.peso ?? "", r.material ?? "", fmt(r.created_at)];
 
@@ -233,7 +264,7 @@ function EntregasPage() {
   };
 
   return (
-    <div className="grid gap-6 p-4 md:p-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 gap-6 p-4 md:p-6 lg:grid-cols-[260px_minmax(0,1fr)]">
       <aside className="space-y-3 rounded-xl border border-border bg-card p-4 lg:sticky lg:top-4 lg:self-start">
         <h2 className="font-semibold">Filtros</h2>
         <div className="space-y-1">
@@ -338,17 +369,26 @@ function EntregasPage() {
           <div className="space-y-2">
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Situação e seleção das entregas">
               {([
-                ["todos", "Todos", "bg-delivery-all hover:bg-delivery-all/90 text-delivery-action-foreground"],
-                ["ativos", "Ativos", "bg-delivery-active hover:bg-delivery-active/90 text-delivery-action-foreground"],
-                ["inativos", "Inativos", "bg-delivery-inactive hover:bg-delivery-inactive/90 text-delivery-warning-foreground"],
-              ] as const).map(([value, label, color]) => (
-                <Button key={value} size="sm" className={`h-8 min-w-20 rounded-sm px-4 ${color} ${status === value ? "ring-2 ring-ring ring-offset-2 ring-offset-background" : ""}`} aria-pressed={status === value} onClick={() => setParam("status", value === "todos" ? "" : value)}>{label}</Button>
+                ["todos", "Todos", ListChecks, "bg-delivery-all hover:bg-delivery-all/90 text-delivery-action-foreground"],
+                ["ativos", "Ativos", CheckSquare, "bg-delivery-active hover:bg-delivery-active/90 text-delivery-action-foreground"],
+                ["inativos", "Inativos", Pause, "bg-delivery-inactive hover:bg-delivery-inactive/90 text-delivery-warning-foreground"],
+              ] as const).map(([value, label, Icon, color]) => (
+                <Button key={value} size="sm" className={`h-8 rounded-sm px-3 font-semibold ${color} ${status === value ? "ring-2 ring-ring ring-offset-2 ring-offset-background" : ""}`} aria-pressed={status === value} onClick={() => setParam("status", value === "todos" ? "" : value)}><Icon className="mr-1.5 h-4 w-4" />{label}</Button>
               ))}
-              <Button size="sm" className="h-8 rounded-sm bg-delivery-select px-4 text-delivery-action-foreground hover:bg-delivery-select/90" disabled={!filtered.length} onClick={() => setSelected((prev) => selectVisibleEntregas(prev, filtered.map((r) => r.id), true))}>
-                Marcar Todos
+              <Button size="sm" className="h-8 rounded-sm bg-delivery-select px-3 font-semibold text-delivery-action-foreground hover:bg-delivery-select/90" disabled={!filtered.length} onClick={() => setSelected((prev) => selectVisibleEntregas(prev, filtered.map((r) => r.id), true))}>
+                <CheckSquare className="mr-1.5 h-4 w-4" />Marcar Todos
               </Button>
-              <Button size="sm" className="h-8 rounded-sm bg-delivery-clear px-4 text-delivery-action-foreground hover:bg-delivery-clear/90" disabled={!selected.length} onClick={() => setSelected((prev) => selectVisibleEntregas(prev, filtered.map((r) => r.id), false))}>
-                Desmarcar Todos
+              <Button size="sm" className="h-8 rounded-sm bg-delivery-clear px-3 font-semibold text-delivery-action-foreground hover:bg-delivery-clear/90" disabled={!selected.length} onClick={() => setSelected((prev) => selectVisibleEntregas(prev, filtered.map((r) => r.id), false))}>
+                <Square className="mr-1.5 h-4 w-4" />Desmarcar Todos
+              </Button>
+              <Button size="sm" className="h-8 rounded-sm bg-delivery-delete px-3 font-semibold text-delivery-action-foreground hover:bg-delivery-delete/90" disabled={busy || !chosen.length} onClick={() => void bulkAction("delete")}>
+                <Trash2 className="mr-1.5 h-4 w-4" />Deletar
+              </Button>
+              <Button size="sm" className="h-8 rounded-sm bg-delivery-deactivate px-3 font-semibold text-delivery-action-foreground hover:bg-delivery-deactivate/90" disabled={busy || !chosen.some((r) => r.active)} onClick={() => void bulkAction("off")}>
+                <Ban className="mr-1.5 h-4 w-4" />Desativar Frete
+              </Button>
+              <Button size="sm" className="h-8 rounded-sm bg-delivery-reactivate px-3 font-semibold text-delivery-action-foreground hover:bg-delivery-reactivate/90" disabled={busy || !chosen.some((r) => !r.active)} onClick={() => void bulkAction("on")}>
+                <RefreshCw className="mr-1.5 h-4 w-4" />Reativar Frete
               </Button>
             </div>
             <p className="text-sm text-muted-foreground">{filtered.filter((r) => selected.includes(r.id)).length} selecionada(s)</p>
@@ -362,13 +402,13 @@ function EntregasPage() {
             Nenhuma entrega encontrada.
           </p>
         ) : (
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
             {filtered.map((r) => (
-              <article key={r.id} className="relative space-y-2 rounded-xl border border-border bg-card p-4 transition-all duration-200 hover:-translate-y-1 hover:border-sky-500/60 hover:shadow-lg hover:shadow-sky-500/10 active:translate-y-0 active:scale-[0.98]">
+              <article key={r.id} className="relative min-w-0 space-y-2 rounded-xl border border-border bg-card p-4 transition-all duration-200 hover:-translate-y-1 hover:border-sky-500/60 hover:shadow-lg hover:shadow-sky-500/10 active:translate-y-0 active:scale-[0.98]">
                 <Link to="/entregas/$id" params={{ id: r.id }} aria-label={`Ver entrega ${r.codigo}`} className="absolute inset-0 z-0 rounded-xl" />
-                <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-3">
                   {managesStatus && <Checkbox className="relative z-10 mt-1" aria-label={`Selecionar entrega ${r.codigo}`} checked={selected.includes(r.id)} onCheckedChange={(checked) => setSelected((prev) => selectVisibleEntregas(prev, [r.id], checked === true))} />}
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="break-words font-semibold">
                       {r.cidade_origem}/{r.estado_origem} → {r.cidade_destino}/{r.estado_destino}
                     </p>
@@ -376,8 +416,8 @@ function EntregasPage() {
                     {managesStatus && <p className="text-xs font-medium text-muted-foreground">{r.active ? "Ativa" : "Inativa"}</p>}
                   </div>
                 </div>
-                <p className="text-sm"><span className="text-muted-foreground">Veículo:</span> {r.veiculo}</p>
-                <p className="text-sm"><span className="text-muted-foreground">Carroceria:</span> {r.carroceria}</p>
+                <p className="text-sm"><span className="text-muted-foreground">Veículo:</span> {r.veiculo || "Não informado"}</p>
+                <p className="text-sm"><span className="text-muted-foreground">Carroceria:</span> {r.carroceria || "Não informado"}</p>
                 {r.peso && <p className="text-sm"><span className="text-muted-foreground">Peso suportado:</span> {r.peso}</p>}
                 {r.material && <p className="text-sm"><span className="text-muted-foreground">Material:</span> {r.material}</p>}
                 {r.valor && <p className="text-sm"><span className="text-muted-foreground">Valor:</span> {r.valor}</p>}

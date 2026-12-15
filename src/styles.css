@@ -71,6 +71,9 @@
   --color-delivery-action-foreground: var(--delivery-action-foreground);
   --color-delivery-warning-foreground: var(--delivery-warning-foreground);
   --color-delivery-system: var(--delivery-system);
+  --color-delivery-delete: var(--delivery-delete);
+  --color-delivery-deactivate: var(--delivery-deactivate);
+  --color-delivery-reactivate: var(--delivery-reactivate);
 }
 
 :root {
@@ -79,7 +82,10 @@
   --delivery-active: oklch(0.51 0.15 148);
   --delivery-inactive: oklch(0.86 0.17 90);
   --delivery-select: oklch(0.53 0.21 256);
-  --delivery-clear: oklch(0.53 0.20 22);
+  --delivery-clear: oklch(0.50 0.22 300);
+  --delivery-delete: oklch(0.53 0.21 22);
+  --delivery-deactivate: oklch(0.70 0.19 50);
+  --delivery-reactivate: oklch(0.38 0.10 155);
   --delivery-action-foreground: oklch(0.99 0 0);
   --delivery-warning-foreground: oklch(0.28 0.04 80);
   --delivery-system: oklch(0.86 0.17 95);

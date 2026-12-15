@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { ArrowLeft, MessageCircle, MessagesSquare, Power } from "lucide-react";
+import { ArrowLeft, Ban, MessageCircle, MessagesSquare, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/loose-client";
@@ -84,7 +84,11 @@ function EntregaDetalhe() {
     ["Material", e.material],
     ["Cadastrada em", new Date(e.created_at).toLocaleString("pt-BR")],
   ];
-  const msg = `Olá! Tenho interesse na entrega ${e.codigo}: ${e.cidade_origem}/${e.estado_origem} → ${e.cidade_destino}/${e.estado_destino}.`;
+  const link = typeof window !== "undefined" ? `${window.location.origin}/entregas/${e.id}` : `/entregas/${e.id}`;
+  const msg = `Olá! Tenho interesse na entrega ${e.codigo}: ${e.cidade_origem}/${e.estado_origem} → ${e.cidade_destino}/${e.estado_destino}.\n${link}`;
+  const saveDraft = () => {
+    if (contato) sessionStorage.setItem(`chat-draft:${contato.id}`, msg);
+  };
   const chatTo = user?.type === "motorista" ? "/motorista" : user?.type === "empresa" ? "/empresa" : null;
   const isSelf = contato?.id === user?.id;
   const showWa = e.contato_whatsapp !== false && !!contato?.whatsapp;
@@ -97,8 +101,8 @@ function EntregaDetalhe() {
       {canEditEntrega(user, e) && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="font-medium">Situação: {e.active ? "Ativa" : "Inativa"}</p>
-          <Button variant={e.active ? "destructive" : "default"} disabled={updating} onClick={() => void toggleActive()}>
-            <Power className="mr-2 h-4 w-4" /> {updating ? "Salvando…" : e.active ? "Desativar entrega" : "Ativar entrega"}
+          <Button className={e.active ? "bg-delivery-deactivate text-delivery-action-foreground hover:bg-delivery-deactivate/90" : "bg-delivery-reactivate text-delivery-action-foreground hover:bg-delivery-reactivate/90"} disabled={updating} onClick={() => void toggleActive()}>
+            {e.active ? <Ban className="mr-2 h-4 w-4" /> : <RefreshCw className="mr-2 h-4 w-4" />} {updating ? "Salvando…" : e.active ? "Desativar frete" : "Reativar frete"}
           </Button>
         </div>
       )}
@@ -131,7 +135,7 @@ function EntregaDetalhe() {
             )}
             {showChat && chatTo && (
               <Button asChild className={yellow}>
-                <Link to={chatTo} search={{ c: contato.id }}>
+                <Link to={chatTo} search={{ c: contato.id }} onClick={saveDraft}>
                   <MessagesSquare className="mr-2 h-4 w-4" /> Falar pelo sistema
                 </Link>
               </Button>

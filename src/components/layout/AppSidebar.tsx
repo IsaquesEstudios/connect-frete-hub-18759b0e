@@ -41,7 +41,7 @@ export function AppSidebar({ user }: { user: User }) {
         ]
       : []),
     ...(user.type === "admin" ? [{ title: "Usuários", url: "/usuarios", icon: Users }] : []),
-    ...(user.type === "admin" || user.type === "colaborador"
+    ...(user.type === "admin"
       ? [{ title: "Contatos do chat", url: "/leads", icon: MessageCirclePlus }]
       : []),
     ...(user.type === "admin" ? [{ title: "Métricas", url: "/metricas", icon: BarChart3 }] : []),

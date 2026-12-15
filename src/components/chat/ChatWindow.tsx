@@ -103,6 +103,15 @@ export function ChatWindow({ me, other, viewer, sharedInbox }: Props) {
   const v = useRepoVersion();
   const ev = useEphemeralVersion();
   const [text, setText] = useState("");
+  // Mensagem pré-preenchida vinda de "Falar pelo sistema" na página da entrega.
+  useEffect(() => {
+    const key = `chat-draft:${other.id}`;
+    const draft = sessionStorage.getItem(key);
+    if (draft) {
+      sessionStorage.removeItem(key);
+      setText(draft);
+    }
+  }, [other.id]);
   const [slashIndex, setSlashIndex] = useState(0);
   const [slashDismissed, setSlashDismissed] = useState(false);
   const { items: quickReplies } = useQuickReplies();

@@ -40,7 +40,7 @@ async function requireStaff(serviceKey: string, fallbackToken?: string) {
   const profiles = profileRes.ok ? ((await profileRes.json()) as { type: string; active: boolean | null }[]) : [];
   const profile = profiles[0];
   if (!profile || profile.active === false) throw new Error("Sua conta está desativada.");
-  if (profile.type !== "admin" && profile.type !== "colaborador") throw new Error("Acesso restrito à equipe.");
+  if (profile.type !== "admin") throw new Error("Acesso restrito ao administrador.");
 }
 
 const leadSchema = z.object({

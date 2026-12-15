@@ -1,3 +1,4 @@
+import { useAuth } from "@/lib/auth/useAuth";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -40,6 +41,14 @@ function formatDateTime(iso: string): string {
 }
 
 function LeadsPage() {
+  const { user } = useAuth();
+  if (user && user.type !== "admin") {
+    return <p className="p-6 text-muted-foreground">Esta página é exclusiva do administrador.</p>;
+  }
+  return <LeadsContent />;
+}
+
+function LeadsContent() {
   const [leads, setLeads] = useState<ChatLead[]>([]);
   const [loading, setLoading] = useState(true);
   const [kind, setKind] = useState<KindFilter>("todos");
