@@ -20,7 +20,7 @@ import { useAuth } from "@/lib/auth/useAuth";
 import {
   deleteEntrega,
   listEntregas,
-  setEntregaActive,
+  setEntregasActive,
   saveEntrega,
   saveEntregasBulk,
   type Entrega,
@@ -208,14 +208,24 @@ function EntregasPage() {
     if (!confirm(`${label} ${targets.length} entrega(s)?`)) return;
     setBusy(true);
     let fail = 0;
-    const t = await token();
-    for (const r of targets) {
-      try {
-        if (kind === "delete") await deleteEntrega({ data: { accessToken: t, id: r.id } });
-        else await setEntregaActive({ data: { accessToken: t, id: r.id, active: kind === "on" } });
-      } catch {
-        fail += 1;
+    try {
+      const t = await token();
+      if (kind === "delete") {
+        for (const r of targets) {
+          try {
+            await deleteEntrega({ data: { accessToken: t, id: r.id } });
+          } catch {
+            fail += 1;
+          }
+        }
+      } else {
+        const { updated } = await setEntregasActive({ data: { accessToken: t, ids: targets.map((r) => r.id), active: kind === "on" } });
+        fail = targets.length - updated;
       }
+    } catch (e) {
+      setBusy(false);
+      toast.error((e as Error).message || "Não foi possível alterar as entregas.");
+      return;
     }
     setBusy(false);
     setSelected([]);

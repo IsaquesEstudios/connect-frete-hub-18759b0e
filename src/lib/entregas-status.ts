@@ -10,6 +10,14 @@ export function entregaHasExpired(createdAt: string, now: number = Date.now()): 
   return new Date(createdAt).getTime() <= now - ENTREGA_LIFETIME_MS;
 }
 
+/**
+ * Dados gravados ao ativar ou desativar. Reativar renova a data de lançamento,
+ * senão uma entrega vencida voltaria a ficar inativa na próxima verificação de validade.
+ */
+export function entregaActivePatch(active: boolean, now: number = Date.now()): { active: boolean; created_at?: string } {
+  return active ? { active: true, created_at: new Date(now).toISOString() } : { active: false };
+}
+
 /** Admin e equipe de apoio (tipo interno "colaborador") gerenciam entregas. */
 export function canManageEntregaStatus(type: string | undefined): boolean {
   return type === "admin" || type === "colaborador";

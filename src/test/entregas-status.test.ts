@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canEditEntrega, sortActiveFirst, canManageEntregaStatus, entregaExpirationCutoff, entregaHasExpired, entregaVisibilityQuery, matchesEntregaStatus, selectVisibleEntregas } from "../lib/entregas-status";
+import { canEditEntrega, entregaActivePatch, sortActiveFirst, canManageEntregaStatus, entregaExpirationCutoff, entregaHasExpired, entregaVisibilityQuery, matchesEntregaStatus, selectVisibleEntregas } from "../lib/entregas-status";
 
 describe("situação das entregas", () => {
   it("vence exatamente após dois dias, não antes", () => {
@@ -7,6 +7,16 @@ describe("situação das entregas", () => {
     expect(entregaHasExpired(createdAt, Date.parse("2026-11-30T17:18:59.999Z"))).toBe(false);
     expect(entregaHasExpired(createdAt, Date.parse("2026-11-30T17:19:00.000Z"))).toBe(true);
     expect(entregaExpirationCutoff(Date.parse("2026-11-30T17:19:00.000Z"))).toBe(createdAt);
+  });
+  it("entrega vencida reativada volta a valer por dois dias", () => {
+    const now = Date.parse("2026-12-15T15:00:00.000Z");
+    const patch = entregaActivePatch(true, now);
+    expect(patch.active).toBe(true);
+    expect(entregaHasExpired(patch.created_at ?? "2026-12-01T00:00:00.000Z", now)).toBe(false);
+    expect(entregaHasExpired(patch.created_at ?? "", now + 2 * 24 * 60 * 60 * 1000)).toBe(true);
+  });
+  it("desativar não mexe na data de lançamento", () => {
+    expect(entregaActivePatch(false)).toEqual({ active: false });
   });
   it("Todos inclui entregas ativas e inativas", () => {
     expect(matchesEntregaStatus(true, "todos")).toBe(true);

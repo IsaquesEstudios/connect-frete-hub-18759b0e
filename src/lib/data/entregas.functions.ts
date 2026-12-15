@@ -3,7 +3,7 @@ import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { EXT_SUPABASE_URL } from "@/integrations/supabase/external-config";
 import { entregaSchema, sameEntregaContent, type EntregaFields } from "@/lib/entregas-parse";
-import { canEditEntrega, canManageEntregaStatus, entregaExpirationCutoff, entregaVisibilityQuery } from "@/lib/entregas-status";
+import { canEditEntrega, canManageEntregaStatus, entregaActivePatch, entregaExpirationCutoff, entregaVisibilityQuery } from "@/lib/entregas-status";
 
 export type Entrega = {
   id: string;
@@ -222,10 +222,35 @@ export const setEntregaActive = createServerFn({ method: "POST" })
     const res = await fetch(`${EXT_SUPABASE_URL}/rest/v1/entregas?id=eq.${data.id}`, {
       method: "PATCH",
       headers: { ...headers(key), Prefer: "return=representation" },
-      body: JSON.stringify({ active: data.active }),
+      body: JSON.stringify(entregaActivePatch(data.active)),
     });
     if (!res.ok) throw new Error(`Não foi possível alterar a situação da entrega. ${await readError(res)}`);
     const entrega = ((await res.json()) as Entrega[])[0];
     if (!entrega) throw new Error("Entrega não encontrada.");
     return entrega;
+  });
+
+/** Ativa ou desativa várias entregas de uma vez; a equipe de apoio só alcança as que ela criou. */
+export const setEntregasActive = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    z.object({ accessToken: z.string().optional(), ids: z.array(z.string().uuid()).min(1).max(2000), active: z.boolean() }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const key = serviceKey();
+    const me = await requireUser(key, data.accessToken);
+    if (!canManageEntregaStatus(me.type)) throw new Error("Apenas o administrador ou a equipe de apoio pode ativar ou desativar entregas.");
+    const own = me.type === "admin" ? "" : `&created_by=eq.${encodeURIComponent(me.id)}`;
+    const body = JSON.stringify(entregaActivePatch(data.active));
+    let updated = 0;
+    for (let i = 0; i < data.ids.length; i += 100) {
+      const ids = data.ids.slice(i, i + 100).join(",");
+      const res = await fetch(`${EXT_SUPABASE_URL}/rest/v1/entregas?id=in.(${ids})${own}&select=id`, {
+        method: "PATCH",
+        headers: { ...headers(key), Prefer: "return=representation" },
+        body,
+      });
+      if (!res.ok) throw new Error(`Não foi possível alterar a situação das entregas. ${await readError(res)}`);
+      updated += ((await res.json()) as { id: string }[]).length;
+    }
+    return { updated };
   });
