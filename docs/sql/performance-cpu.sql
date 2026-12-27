@@ -185,6 +185,9 @@ CREATE POLICY messages_delete_access ON public.messages
 -- => duas políticas permissivas avaliadas em todo SELECT. Agora: uma por ação.
 DROP POLICY IF EXISTS tags_select_access ON public.tags;
 DROP POLICY IF EXISTS tags_staff_manage ON public.tags;
+DROP POLICY IF EXISTS tags_insert_staff ON public.tags;
+DROP POLICY IF EXISTS tags_update_staff ON public.tags;
+DROP POLICY IF EXISTS tags_delete_staff ON public.tags;
 
 CREATE POLICY tags_select_access ON public.tags
   FOR SELECT TO authenticated

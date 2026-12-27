@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { ContatoConfigForm } from "@/components/entregas/ContatoConfigForm";
 import { useAuth } from "@/lib/auth/useAuth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -92,6 +93,8 @@ function SettingsPage() {
 
         {isAdmin ? (
           <>
+            <ContatoConfigForm />
+
             {/* WhatsApp */}
             <form onSubmit={handleSaveWpp} className="rounded-lg border bg-card p-6 space-y-5">
               <div>
