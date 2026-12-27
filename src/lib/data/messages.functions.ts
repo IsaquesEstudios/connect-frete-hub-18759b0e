@@ -24,8 +24,6 @@ type MessageForClient = {
   reply_from?: string | null;
 };
 
-const CANONICAL_ADMIN_NUMBER = "ADM-0001";
-
 function apiHeaders(key: string, bearer?: string): Record<string, string> {
   const headers: Record<string, string> = { apikey: key };
   const isOpaque = key.startsWith("sb_publishable_") || key.startsWith("sb_secret_");
@@ -41,28 +39,6 @@ function isStaff(profile: ProfileForMessage): boolean {
 function messageConversationId(from: ProfileForMessage, to: ProfileForMessage): string {
   return [from.id, to.id].sort().join("__");
 }
-
-async function resolveSenderProfile(
-  serviceKey: string,
-  currentProfile: ProfileForMessage,
-): Promise<ProfileForMessage> {
-  if (currentProfile.type !== "admin") return currentProfile;
-  if (currentProfile.user_number === CANONICAL_ADMIN_NUMBER) return currentProfile;
-
-  const adminRes = await fetch(
-    `${EXT_SUPABASE_URL}/rest/v1/profiles?user_number=eq.${encodeURIComponent(CANONICAL_ADMIN_NUMBER)}&select=id,user_number,type,active&limit=1`,
-    { headers: apiHeaders(serviceKey) },
-  );
-  if (!adminRes.ok) return currentProfile;
-
-  const admins = (await adminRes.json()) as ProfileForMessage[];
-  const canonicalAdmin = admins[0];
-  if (!canonicalAdmin || canonicalAdmin.type !== "admin" || canonicalAdmin.active === false) {
-    return currentProfile;
-  }
-  return canonicalAdmin;
-}
-
 
 async function readError(res: Response): Promise<string> {
   const text = await res.text().catch(() => "");
@@ -130,6 +106,8 @@ export const listVisibleMessages = createServerFn({ method: "POST" })
         since: z.string().optional(),
         offset: z.number().int().min(0).optional(),
         limit: z.number().int().min(1).max(500).optional(),
+        /** O total exige contar as mensagens no banco: só para a barra de progresso. */
+        withTotal: z.boolean().optional(),
       })
       .optional()
       .parse(data),
@@ -148,10 +126,7 @@ export const listVisibleMessages = createServerFn({ method: "POST" })
     // descending so the latest messages appear immediately.
     const order = since ? "created_at.asc" : "created_at.desc";
     const sinceFilter = since ? `&created_at=gt.${encodeURIComponent(since)}` : "";
-    // `count=exact` triggers a full COUNT on messages — very expensive on the
-    // DB. Only request it on the first delta page (so the sync progress bar
-    // can size itself). All other reads infer total from the page contents.
-    const wantCount = Boolean(since) && offset === 0;
+    const wantCount = Boolean(data?.withTotal) && offset === 0;
 
     async function fetchPage(extra: string): Promise<{ rows: MessageForClient[]; total: number }> {
       const url =
@@ -191,6 +166,8 @@ export const sendChatMessage = createServerFn({ method: "POST" })
   .inputValidator((data) =>
     z
       .object({
+        /** Gerado no navegador: repetir o envio não duplica a mensagem. */
+        id: z.string().uuid().optional(),
         toUserId: z.string().uuid(),
         body: z.string().trim().min(1, "Mensagem vazia."),
         replyTo: z
@@ -208,8 +185,8 @@ export const sendChatMessage = createServerFn({ method: "POST" })
     const serviceKey = process.env.EXT_SUPABASE_SERVICE_ROLE_KEY;
     if (!serviceKey) throw new Error("Configuração do servidor ausente.");
 
-    const currentProfile = requireProfile(await getCurrentProfile(serviceKey, data.accessToken));
-    const senderProfile = await resolveSenderProfile(serviceKey, currentProfile);
+    // Cada conversa é entre duas pessoas: quem envia é sempre quem está logado.
+    const senderProfile = requireProfile(await getCurrentProfile(serviceKey, data.accessToken));
     const ids = Array.from(new Set([senderProfile.id, data.toUserId])).map(encodeURIComponent).join(",");
     const profilesRes = await fetch(
       `${EXT_SUPABASE_URL}/rest/v1/profiles?id=in.(${ids})&select=id,user_number,type,active`,
@@ -270,6 +247,7 @@ export const sendChatMessage = createServerFn({ method: "POST" })
         Prefer: "return=representation",
       },
       body: JSON.stringify({
+        ...(data.id ? { id: data.id } : {}),
         conversation_id: messageConversationId(from, to),
         from_user_id: from.id,
         to_user_id: to.id,
@@ -283,6 +261,17 @@ export const sendChatMessage = createServerFn({ method: "POST" })
       }),
     });
 
+    if (insertRes.status === 409 && data.id) {
+      // A tentativa anterior gravou, mas a resposta se perdeu no caminho.
+      const savedRes = await fetch(
+        `${EXT_SUPABASE_URL}/rest/v1/messages?id=eq.${data.id}&from_user_id=eq.${from.id}&to_user_id=eq.${to.id}&select=*`,
+        { headers: apiHeaders(serviceKey) },
+      );
+      const saved = savedRes.ok
+        ? ((await savedRes.json()) as Array<Record<string, string | boolean>>)[0]
+        : undefined;
+      if (saved) return { ok: true as const, row: saved };
+    }
     if (!insertRes.ok) {
       throw new Error(`Não foi possível salvar a mensagem. ${await readError(insertRes)}`.trim());
     }

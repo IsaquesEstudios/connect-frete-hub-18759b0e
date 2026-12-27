@@ -3,6 +3,7 @@ import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { EXT_SUPABASE_URL } from "@/integrations/supabase/external-config";
 import { entregaSchema, sameEntregaContent, type EntregaFields } from "@/lib/entregas-parse";
+import { contatoLiberado, parseContatoConfig, resolveContato, type ContatoConfig, type ContatoOpcoes } from "@/lib/entregas-contato";
 import { canEditEntrega, canManageEntregaStatus, entregaActivePatch, entregaExpirationCutoff, entregaVisibilityQuery } from "@/lib/entregas-status";
 
 export type Entrega = {
@@ -116,6 +117,64 @@ async function rejectDuplicateEntrega(key: string, fields: EntregaFields, id?: s
   }
 }
 
+const CONTATO_KEY = "entrega_contato";
+
+async function readContatoConfig(key: string): Promise<ContatoConfig> {
+  const res = await fetch(`${EXT_SUPABASE_URL}/rest/v1/app_settings?key=eq.${CONTATO_KEY}&select=value`, {
+    headers: headers(key),
+  });
+  if (res.status === 404) return parseContatoConfig(null); // tabela ainda não criada
+  if (!res.ok) throw new Error(`Não foi possível carregar as opções de contato. ${await readError(res)}`);
+  return parseContatoConfig(((await res.json()) as { value?: string }[])[0]?.value);
+}
+
+/** Só o admin escolhe as formas de contato; da equipe de apoio esses campos são ignorados. */
+function writableEntrega(me: { type: string }, e: EntregaFields): Partial<EntregaFields> {
+  if (me.type === "admin") return e;
+  const { contato_whatsapp: _w, contato_sistema: _s, ...rest } = e;
+  return rest;
+}
+
+const opcoesSchema = z.object({ whatsapp: z.boolean(), sistema: z.boolean() });
+
+export const getContatoConfig = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ accessToken: z.string().optional() }).parse(d))
+  .handler(async ({ data }) => {
+    const key = serviceKey();
+    const me = await requireUser(key, data.accessToken);
+    if (me.type !== "admin") throw new Error("Apenas o administrador pode ver esta configuração.");
+    return readContatoConfig(key);
+  });
+
+export const saveContatoConfig = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    z.object({
+      accessToken: z.string().optional(),
+      config: z.object({ motorista: opcoesSchema, empresa: opcoesSchema, colaborador: opcoesSchema }),
+    }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const key = serviceKey();
+    const me = await requireUser(key, data.accessToken);
+    if (me.type !== "admin") throw new Error("Apenas o administrador pode alterar as opções de contato.");
+    const res = await fetch(`${EXT_SUPABASE_URL}/rest/v1/app_settings?on_conflict=key`, {
+      method: "POST",
+      headers: { ...headers(key), Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify([{ key: CONTATO_KEY, value: JSON.stringify(data.config) }]),
+    });
+    if (!res.ok) throw new Error(`Não foi possível salvar. ${await readError(res)}`);
+    return { ok: true as const };
+  });
+
+/** Formas de contato liberadas para quem está logado. */
+export const getMyContato = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ accessToken: z.string().optional() }).parse(d))
+  .handler(async ({ data }): Promise<ContatoOpcoes> => {
+    const key = serviceKey();
+    const me = await requireUser(key, data.accessToken);
+    return contatoLiberado(me.type, await readContatoConfig(key));
+  });
+
 export const listEntregas = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ accessToken: z.string().optional() }).parse(d))
   .handler(async ({ data }) => {
@@ -135,13 +194,14 @@ export const saveEntrega = createServerFn({ method: "POST" })
     if (data.id) await requireOwnEntrega(key, me, data.id);
     await expireEntregas(key);
     await rejectDuplicateEntrega(key, data.entrega, data.id);
+    const fields = writableEntrega(me, data.entrega);
     const url = data.id
       ? `${EXT_SUPABASE_URL}/rest/v1/entregas?id=eq.${data.id}`
       : `${EXT_SUPABASE_URL}/rest/v1/entregas`;
     const res = await fetch(url, {
       method: data.id ? "PATCH" : "POST",
       headers: { ...headers(key), Prefer: "return=representation" },
-      body: JSON.stringify(data.id ? data.entrega : { ...data.entrega, created_by: me.id }),
+      body: JSON.stringify(data.id ? fields : { ...fields, created_by: me.id }),
     });
     if (!res.ok) throw new Error(`Não foi possível salvar a entrega. ${await readError(res)}`);
     const rows = (await res.json()) as Entrega[];
@@ -165,7 +225,7 @@ export const saveEntregasBulk = createServerFn({ method: "POST" })
     const res = await fetch(`${EXT_SUPABASE_URL}/rest/v1/entregas`, {
       method: "POST",
       headers: { ...headers(key), Prefer: "return=minimal" },
-      body: JSON.stringify(novas.map((e) => ({ ...e, created_by: me.id, lote }))),
+      body: JSON.stringify(novas.map((e) => ({ ...writableEntrega(me, e), created_by: me.id, lote }))),
     });
     if (!res.ok) throw new Error(`Não foi possível salvar as entregas. ${await readError(res)}`);
     return { created: novas.length, skipped };
@@ -196,20 +256,23 @@ export const getEntrega = createServerFn({ method: "POST" })
     });
     if (!res.ok) throw new Error(`Não foi possível carregar a entrega. ${await readError(res)}`);
     const entrega = ((await res.json()) as Entrega[])[0] ?? null;
-    if (!entrega) return { entrega: null, contato: null };
-    // Quem cadastrou; se não houver registro, usa o administrador.
-    const filter = entrega.created_by
-      ? `id=eq.${encodeURIComponent(entrega.created_by)}`
-      : `type=eq.admin&order=created_at.asc`;
-    const pr = await fetch(`${EXT_SUPABASE_URL}/rest/v1/profiles?${filter}&select=id,name,whatsapp,type&limit=1`, {
-      headers: headers(key),
-    });
-    const rows = pr.ok ? ((await pr.json()) as EntregaContato[]) : [];
-    const c = rows[0];
+    if (!entrega) return { entrega: null, contato: null, opcoes: { whatsapp: false, sistema: false } };
+    const opcoes = resolveContato(me.type, await readContatoConfig(key), entrega);
+    const readContato = async (filter: string) => {
+      const res = await fetch(
+        `${EXT_SUPABASE_URL}/rest/v1/profiles?${filter}&active=not.is.false&select=id,name,whatsapp,type&limit=1`,
+        { headers: headers(key) },
+      );
+      return res.ok ? ((await res.json()) as EntregaContato[])[0] : undefined;
+    };
+    // Quem cadastrou; se não houver registro, ou se a conta saiu ou foi bloqueada, o admin principal.
+    const c =
+      (entrega.created_by && (await readContato(`id=eq.${encodeURIComponent(entrega.created_by)}`))) ||
+      (await readContato("type=eq.admin&order=user_number.asc"));
     const contato: EntregaContato | null = c
-      ? { id: c.id, name: c.name ?? "", whatsapp: c.whatsapp ?? "", type: c.type }
+      ? { id: c.id, name: c.name ?? "", whatsapp: opcoes.whatsapp ? (c.whatsapp ?? "") : "", type: c.type }
       : null;
-    return { entrega, contato };
+    return { entrega, contato, opcoes };
   });
 
 export const setEntregaActive = createServerFn({ method: "POST" })

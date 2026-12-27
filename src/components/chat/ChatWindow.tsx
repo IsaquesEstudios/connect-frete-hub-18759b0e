@@ -25,6 +25,8 @@ import { formatPhone } from "@/lib/format-phone";
 import { toast } from "sonner";
 import { userDetailFields, userDetailsText } from "@/lib/user-details";
 import { optimizeImage } from "@/lib/media/optimize";
+import { supabase } from "@/integrations/supabase/loose-client";
+import { getMyContato } from "@/lib/data/entregas.functions";
 import { uploadMedia } from "@/lib/media/upload";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -128,6 +130,24 @@ export function ChatWindow({ me, other, viewer, sharedInbox }: Props) {
   const [switching, setSwitching] = useState(false);
   const [otherEmail, setOtherEmail] = useState(other.email ?? "");
   const [otherEmailLoading, setOtherEmailLoading] = useState(false);
+  // Cliente só vê o WhatsApp da equipe se o admin liberou essa forma de contato.
+  const [showWhatsapp, setShowWhatsapp] = useState(viewer === "admin");
+  useEffect(() => {
+    if (viewer === "admin") return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { data } = await supabase.auth.getSession();
+        const op = await getMyContato({ data: { accessToken: data.session?.access_token } });
+        if (!cancelled) setShowWhatsapp(op.whatsapp);
+      } catch {
+        // sem resposta: o número continua escondido
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [viewer, me.id]);
 
   // Cada par (eu ↔ outro) tem sua própria conversa, identificada pelos
   // IDs (UUIDs) dos usuários. O admin vê a caixa unificada com todas as
@@ -511,9 +531,11 @@ export function ChatWindow({ me, other, viewer, sharedInbox }: Props) {
             {userDetailFields(
               other,
               otherEmailLoading ? "Carregando email..." : otherEmail || undefined,
-            ).map((f) => (
-              <ProfileField key={f.label} label={f.label} value={f.value} />
-            ))}
+            )
+              .filter((f) => showWhatsapp || f.label !== "WhatsApp")
+              .map((f) => (
+                <ProfileField key={f.label} label={f.label} value={f.value} />
+              ))}
           </div>
           {viewer === "admin" && other.type !== "admin" && (
             <div className="shrink-0 flex flex-wrap gap-2 border-t pt-3">

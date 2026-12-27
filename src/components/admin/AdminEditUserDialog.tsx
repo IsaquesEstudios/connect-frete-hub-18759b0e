@@ -185,7 +185,7 @@ export function AdminEditUserDialog({ user, open, onOpenChange, onSaved }: Props
         setIf("peso", form.peso);
       }
       if (targetType === "motorista") setIf("perfilEmpresa", perfil);
-      await repo.updateUser(user.id, patch);
+      await repo.saveUser(user.id, patch);
       if (active !== (user.active !== false)) {
         await setExternalUserActive({ data: { userId: user.id, active } });
         repo.applyLocalUserPatch(user.id, { active });

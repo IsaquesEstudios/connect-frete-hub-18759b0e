@@ -453,6 +453,7 @@ function EntregasPage() {
 
       {editing && (
         <EntregaDialog
+          podeEscolherContato={user?.type === "admin"}
           initial={editing}
           municipios={municipios}
           onClose={() => setEditing(null)}
@@ -467,11 +468,13 @@ function EntregasPage() {
 }
 
 function EntregaDialog({
+  podeEscolherContato,
   initial,
   municipios,
   onClose,
   onSaved,
 }: {
+  podeEscolherContato: boolean;
   initial: { id?: string; fields: EntregaFields };
   municipios: Municipio[];
   onClose: () => void;
@@ -600,7 +603,7 @@ function EntregaDialog({
           </div>
         )}
 
-        <div className="flex flex-wrap gap-4 rounded-lg border border-border p-3 text-sm">
+        {podeEscolherContato && <div className="flex flex-wrap gap-4 rounded-lg border border-border p-3 text-sm">
           <span className="font-medium">Contato:</span>
           <label className="flex items-center gap-2">
             <Checkbox checked={f.contato_whatsapp} onCheckedChange={(c) => setF((p) => ({ ...p, contato_whatsapp: c === true }))} />
@@ -610,7 +613,7 @@ function EntregaDialog({
             <Checkbox checked={f.contato_sistema} onCheckedChange={(c) => setF((p) => ({ ...p, contato_sistema: c === true }))} />
             Falar pelo sistema
           </label>
-        </div>
+        </div>}
 
         {bulk.length <= 1 && <div className="grid gap-3 sm:grid-cols-2">
           {field("estado_origem", "Estado de origem", "e-ufs")}

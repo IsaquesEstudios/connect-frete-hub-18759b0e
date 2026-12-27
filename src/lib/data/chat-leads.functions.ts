@@ -65,6 +65,10 @@ export const submitChatLead = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ ok: boolean; error?: string }> => {
     const key = process.env.EXT_SUPABASE_SERVICE_ROLE_KEY;
     if (!key) return { ok: false, error: "Servidor não configurado." };
+    const { overRateLimit } = await import("./rate-limit.server");
+    if (overRateLimit("chat-lead", 20)) {
+      return { ok: false, error: "Muitos envios seguidos. Aguarde alguns minutos e tente de novo." };
+    }
     try {
       const res = await fetch(`${EXT_SUPABASE_URL}/rest/v1/chat_leads`, {
         method: "POST",

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/loose-client";
 import { useAuth } from "@/lib/auth/useAuth";
 import { getEntrega, setEntregaActive, type Entrega, type EntregaContato } from "@/lib/data/entregas.functions";
+import type { ContatoOpcoes } from "@/lib/entregas-contato";
 import { canEditEntrega } from "@/lib/entregas-status";
 
 export const Route = createFileRoute("/_app/entregas_/$id")({
@@ -29,7 +30,7 @@ function waLink(phone: string, text: string) {
 function EntregaDetalhe() {
   const { id } = Route.useParams();
   const { user } = useAuth();
-  const [state, setState] = useState<{ entrega: Entrega | null; contato: EntregaContato | null } | null>(null);
+  const [state, setState] = useState<{ entrega: Entrega | null; contato: EntregaContato | null; opcoes: ContatoOpcoes } | null>(null);
   const [error, setError] = useState("");
   const [updating, setUpdating] = useState(false);
 
@@ -69,7 +70,7 @@ function EntregaDetalhe() {
 
   if (error) return <div className="space-y-4 p-6">{back}<p className="text-destructive">{error}</p></div>;
   if (!state) return <div className="p-6 text-muted-foreground">Carregando…</div>;
-  const { entrega: e, contato } = state;
+  const { entrega: e, contato, opcoes } = state;
   if (!e) return <div className="space-y-4 p-6">{back}<p>Esta entrega não existe mais ou já expirou.</p></div>;
 
   const rows: [string, string][] = [
@@ -91,8 +92,9 @@ function EntregaDetalhe() {
   };
   const chatTo = user?.type === "motorista" ? "/motorista" : user?.type === "empresa" ? "/empresa" : null;
   const isSelf = contato?.id === user?.id;
-  const showWa = e.contato_whatsapp !== false && !!contato?.whatsapp;
-  const showChat = e.contato_sistema !== false;
+  const showWa = opcoes.whatsapp && !!contato?.whatsapp;
+  const showChat = opcoes.sistema && !isSelf;
+  const semWhats = opcoes.whatsapp && !opcoes.sistema && !contato?.whatsapp;
   const yellow = "bg-delivery-system text-delivery-warning-foreground hover:bg-delivery-system/90";
 
   return (
@@ -120,11 +122,16 @@ function EntregaDetalhe() {
         </dl>
       </div>
 
-      {contato && (showWa || showChat) && (
+      {contato && (showWa || showChat || semWhats) && (
         <div className="space-y-3 rounded-xl border border-border bg-card p-5">
           <p className="text-sm text-muted-foreground">
             Responsável: <span className="font-medium text-foreground">{contato.name || "Equipe SV Logística"}</span>
           </p>
+          {semWhats && (
+            <p className="text-sm text-muted-foreground">
+              O responsável ainda não cadastrou um número de WhatsApp.
+            </p>
+          )}
           <div className="flex flex-col gap-2 sm:flex-row">
             {showWa && (
               <Button asChild className="bg-green-600 text-white hover:bg-green-700">
@@ -140,9 +147,13 @@ function EntregaDetalhe() {
                 </Link>
               </Button>
             )}
-            {showChat && !chatTo && !isSelf && (user?.type === "admin" || user?.type === "colaborador") && (
+            {showChat && !chatTo && (user?.type === "admin" || user?.type === "colaborador") && (
               <Button asChild className={yellow}>
-                <Link to={user.type === "admin" ? "/admin" : "/colaborador"}>
+                <Link
+                  to={user.type === "admin" ? "/admin" : "/colaborador"}
+                  search={{ u: contato.id }}
+                  onClick={saveDraft}
+                >
                   <MessagesSquare className="mr-2 h-4 w-4" /> Falar pelo sistema
                 </Link>
               </Button>

@@ -126,11 +126,8 @@ export const getExternalUserEmailsForIds = createServerFn({ method: "POST" })
     const ids = Array.from(new Set(data.userIds));
 
     if (!isStaff(currentProfile)) {
-      // Usuários comuns podem ver o email dos perfis que enxergam no app
-      // (o perfil abre com o email visível). Limitamos apenas a perfis
-      // existentes e ativos — sem bloquear conversas legítimas.
+      // Clientes só conversam com a equipe: além do próprio email, só veem o da equipe.
       const otherIds = ids.filter((id) => id !== currentProfile.id);
-
       if (otherIds.length > 0) {
         const encodedIds = otherIds.map(encodeURIComponent).join(",");
         const profileRes = await fetch(
@@ -141,12 +138,13 @@ export const getExternalUserEmailsForIds = createServerFn({ method: "POST" })
           throw new Error(`Não foi possível validar perfis. ${await readError(profileRes)}`.trim());
         }
         const profiles = (await profileRes.json()) as ProfileEmailAccess[];
-        const known = new Set(profiles.filter((p) => p.active !== false).map((p) => p.id));
-        // Ignora silenciosamente ids desconhecidos em vez de falhar a tela toda.
-        for (const id of otherIds) if (!known.has(id)) ids.splice(ids.indexOf(id), 1);
+        const visible = new Set(
+          profiles.filter((p) => p.active !== false && isStaff(p)).map((p) => p.id),
+        );
+        // Ignora silenciosamente os demais em vez de falhar a tela toda.
+        for (const id of otherIds) if (!visible.has(id)) ids.splice(ids.indexOf(id), 1);
       }
     }
-
 
     const entries = await Promise.all(
       ids.map(async (id) => {
