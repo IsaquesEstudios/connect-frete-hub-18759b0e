@@ -77,6 +77,10 @@ class LocalRepository implements Repository {
     return user;
   }
 
+  async saveUser(id: string, patch: UserProfilePatch): Promise<User | undefined> {
+    return this.updateUser(id, patch);
+  }
+
   updateUser(id: string, patch: UserProfilePatch): User | undefined {
     const users = this.listUsers();
     const idx = users.findIndex((u) => u.id === id || u.number === id);

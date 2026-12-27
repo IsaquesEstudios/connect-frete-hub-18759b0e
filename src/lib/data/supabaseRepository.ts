@@ -516,8 +516,8 @@ class SupabaseRepository implements Repository {
         }),
 
         this.loadTags(),
+        // Traz também o histórico de envios em massa.
         this.loadConvTags(),
-        this.loadBroadcasts(),
       ]);
 
       const msgSync = sessionUserId ? this.loadMoreConversations(true) : (this.messages = [], Promise.resolve());
@@ -544,9 +544,25 @@ class SupabaseRepository implements Repository {
   }
 
   private async loadUsers() {
-    const { data } = await supabase.from("profiles").select("*");
-    if (data) {
-      const rows = data as ProfileRow[];
+    // O banco devolve no máximo 1000 linhas por consulta: sem paginar, contatos
+    // além da milésima sumiam da lista e dos envios em massa.
+    const PAGE = 1000;
+    let rows: ProfileRow[] | null = [];
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("*")
+        .order("id")
+        .range(from, from + PAGE - 1);
+      if (error || !data) {
+        // Página com falha: mantém a lista atual em vez de mostrar uma pela metade.
+        rows = null;
+        break;
+      }
+      rows.push(...(data as ProfileRow[]));
+      if (data.length < PAGE) break;
+    }
+    if (rows) {
       this.users = rows.map(profileToUser);
       // Mantém a foto já conhecida caso a linha volte sem ela (RLS/coluna nula),
       // evitando a foto aparecer e sumir a cada recarga.
@@ -610,7 +626,7 @@ class SupabaseRepository implements Repository {
         const seenIds = new Set(this.messages.map((m) => m.id));
         while (guard++ < 200) {
           const result = await listVisibleMessages({
-            data: { since: sinceIso, offset, limit: pageSize },
+            data: { since: sinceIso, offset, limit: pageSize, withTotal: showProgress },
           });
           // Only the first page returns an exact count; keep it so the
           // progress bar doesn't shrink as later pages come in.
@@ -629,7 +645,7 @@ class SupabaseRepository implements Repository {
             this.setSync({ phase: "syncing", done: Math.min(offset, total), total });
           }
           this.notify();
-          if (result.rows.length < pageSize || offset >= total) break;
+          if (result.rows.length < pageSize) break;
         }
       }
       // Sem nada carregado ainda: a lista de conversas cuida da primeira carga.
@@ -642,22 +658,6 @@ class SupabaseRepository implements Repository {
       this.persistCache();
     }
   }
-  private async loadBroadcasts() {
-    // Histórico de envios também é lido pela server function (RLS de equipe).
-    try {
-      const { listStaffTagData } = await import("./tags.functions");
-      const { data: sess } = await supabase.auth.getSession();
-      const data = await listStaffTagData({ data: { accessToken: sess.session?.access_token } });
-      this.convTags = data.convTags;
-      this.broadcasts = (data.broadcasts as BroadcastRow[]).map(mapBroadcast);
-      this.persistCache();
-    } catch {
-      // sem permissão: mantém cache atual
-    }
-  }
-
-
-
   private subscribeRealtime() {
     supabase
       .channel("cf-messages")
@@ -876,52 +876,55 @@ class SupabaseRepository implements Repository {
   updateUser(id: string, patch: UserProfilePatch): User | undefined {
     const user = this.getUser(id);
     if (!user) return undefined;
+    void this.saveUser(id, patch).catch((error) =>
+      reportError("Não foi possível atualizar o perfil", error),
+    );
+    return user;
+  }
+
+  async saveUser(id: string, patch: UserProfilePatch): Promise<User | undefined> {
+    const user = this.getUser(id);
+    if (!user) return undefined;
     const previous = { ...user } as User;
     Object.assign(user, patch);
     this.notify();
 
     const row = profilePatchToRow(patch);
-    if (Object.keys(row).length > 0) {
-      void (async () => {
-        try {
-          const { adminUpdateProfile } = await import("./admin-profile.functions");
-          const result = await adminUpdateProfile({ data: { userId: user.id, patch: row } });
-          if (result?.row) {
-            const savedRow = result.row as ProfileRow;
-            const saved = profileToUser(savedRow);
-            // Se a resposta vier sem a coluna da foto, mantém a foto atual em
-            // vez de apagá-la da tela.
-            if (saved.fotoUrl === undefined && !("foto_url" in savedRow)) {
-              saved.fotoUrl = user.fotoUrl;
-            }
-            Object.assign(user, saved);
-            // A foto salva no banco vale para todos: atualiza o mapa
-            // compartilhado para admin, colaboradores e o próprio usuário.
-            if (patch.fotoUrl !== undefined) {
-              if (user.fotoUrl) {
-                this.removedPhotoIds.delete(user.id);
-                this.serverPhotos[user.id] = user.fotoUrl;
-                this.persistPhotoCache();
-              } else {
-                this.removePhotoFromCache(user.id);
-              }
-            }
-            this.persistCache();
-            this.notify();
-          }
-
-
-        } catch (error) {
-          Object.assign(user, previous);
-          this.notify();
-          reportError("Não foi possível atualizar o perfil", error);
+    if (Object.keys(row).length === 0) return user;
+    try {
+      const { adminUpdateProfile } = await import("./admin-profile.functions");
+      const result = await adminUpdateProfile({ data: { userId: user.id, patch: row } });
+      const savedRow = result.row as ProfileRow;
+      const saved = profileToUser(savedRow);
+      // Se a resposta vier sem a coluna da foto, mantém a foto atual em
+      // vez de apagá-la da tela.
+      if (saved.fotoUrl === undefined && !("foto_url" in savedRow)) {
+        saved.fotoUrl = user.fotoUrl;
+      }
+      Object.assign(user, saved);
+      // A foto salva no banco vale para todos: atualiza o mapa
+      // compartilhado para admin, colaboradores e o próprio usuário.
+      if (patch.fotoUrl !== undefined) {
+        if (user.fotoUrl) {
+          this.removedPhotoIds.delete(user.id);
+          this.serverPhotos[user.id] = user.fotoUrl;
+          this.persistPhotoCache();
+        } else {
+          this.removePhotoFromCache(user.id);
         }
-      })();
+      }
+      this.persistCache();
+      this.notify();
+      // A lista pode ter sido recarregada enquanto salvava.
+      const current = this.getUser(id);
+      if (current && current !== user) Object.assign(current, saved);
+      return current ?? user;
+    } catch (error) {
+      Object.assign(user, previous);
+      this.notify();
+      throw error;
     }
-
-    return user;
   }
-
 
   applyLocalUserPatch(id: string, patch: UserProfilePatch): User | undefined {
     const user = this.getUser(id);
@@ -1138,6 +1141,7 @@ class SupabaseRepository implements Repository {
     this.pendingSendKeys.set(pendKey, [...(this.pendingSendKeys.get(pendKey) ?? []), tempId]);
     this.notify();
 
+    const id = globalThis.crypto?.randomUUID?.();
     void (async () => {
       try {
         const { sendChatMessage } = await import("./messages.functions");
@@ -1152,7 +1156,7 @@ class SupabaseRepository implements Repository {
             // o envio ainda é aceito.
             const { data: sessionData } = await supabase.auth.getSession();
             result = await sendChatMessage({
-              data: { toUserId, body, replyTo, accessToken: sessionData.session?.access_token },
+              data: { id, toUserId, body, replyTo, accessToken: sessionData.session?.access_token },
             });
           } catch (err) {
             lastError = err;
@@ -1164,9 +1168,7 @@ class SupabaseRepository implements Repository {
         // do servidor é sempre >= o instante local do envio).
         const drift = real.createdAt - localNow;
         if (drift < 0 || drift > 2000) this.clockOffset = drift;
-        // Preserva conversationId/fromUserId do lado do cliente (o servidor
-        // pode canonizar o remetente para ADM-0001), mas usa SEMPRE o
-        // created_at do servidor como horário oficial da mensagem.
+        // O created_at do servidor é o horário oficial da mensagem.
         const displayReal: Message = { ...real, conversationId, fromUserId };
         const realIdx = this.messages.findIndex((m) => m.id === real.id);
         const tempIdx = this.messages.findIndex((m) => m.id === tempId);
@@ -1212,10 +1214,9 @@ class SupabaseRepository implements Repository {
   deleteConversation(conversationId: string): void {
     const prevMsgs = this.messages;
     const prevConv = this.convTags;
-    const idsToDelete = this.messages
-      .filter((m) => m.conversationId === conversationId && !m.id.startsWith("tmp_"))
-      .map((m) => m.id);
-    const tagConversationId = conversationId.split("__")[0] || conversationId;
+    const [a, b] = conversationId.split("__");
+    // As etiquetas ficam no id do contato (quem não está logado).
+    const tagConversationId = a === this.authUserId ? b : a;
     this.messages = this.messages.filter((m) => m.conversationId !== conversationId);
     this.convTags = this.convTags.filter(
       (c) => c.conversationId !== conversationId && c.conversationId !== tagConversationId,
@@ -1230,8 +1231,13 @@ class SupabaseRepository implements Repository {
         },
       }).catch(() => undefined);
 
-      const query = supabase.from("messages").delete();
-      const { error } = idsToDelete.length > 0 ? await query.in("id", idsToDelete) : await query.eq("conversation_id", conversationId);
+      // Apaga pelo par de pessoas: só parte das mensagens fica carregada na tela.
+      const { error } = await supabase
+        .from("messages")
+        .delete()
+        .or(
+          `and(from_user_id.eq.${a},to_user_id.eq.${b}),and(from_user_id.eq.${b},to_user_id.eq.${a})`,
+        );
       if (error) {
         this.messages = prevMsgs;
         this.convTags = prevConv;
@@ -1476,7 +1482,10 @@ class SupabaseRepository implements Repository {
 
   // ============ broadcasts ============
   resolveBroadcastRecipients(a: BroadcastAudience): User[] {
-    const nonAdmins = this.users.filter((u) => u.type !== "admin");
+    // Nem contas bloqueadas nem a própria pessoa que está enviando.
+    const nonAdmins = this.users.filter(
+      (u) => u.type !== "admin" && u.active !== false && u.id !== this.authUserId,
+    );
     if (a.kind === "all") return nonAdmins;
     if (a.kind === "empresas") return nonAdmins.filter((u) => u.type === "empresa");
     if (a.kind === "motoristas") return nonAdmins.filter((u) => u.type === "motorista");
@@ -1503,6 +1512,8 @@ class SupabaseRepository implements Repository {
     const now = Date.now();
 
     const rows = recipients.map((r) => ({
+      // Id próprio: se a resposta se perder, repetir o lote não duplica mensagens.
+      id: globalThis.crypto.randomUUID(),
       // Cada par (remetente ↔ destinatário) tem sua própria conversa, usando
       // os IDs (UUIDs) dos usuários para garantir unicidade.
       conversation_id: this.staffPairId(fromUserId, r.id),
@@ -1527,7 +1538,10 @@ class SupabaseRepository implements Repository {
           let data: MessageRow[] | null = null;
           for (let attempt = 0; attempt < 3; attempt++) {
             if (attempt > 0) await new Promise((r) => setTimeout(r, 1000 * attempt));
-            const res = await supabase.from("messages").insert(chunk).select("*");
+            const res = await supabase
+              .from("messages")
+              .upsert(chunk, { onConflict: "id", ignoreDuplicates: true })
+              .select("*");
             if (!res.error) {
               data = (res.data ?? []) as MessageRow[];
               lastError = null;

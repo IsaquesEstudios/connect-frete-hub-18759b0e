@@ -18,6 +18,8 @@ export interface Repository {
   getUser(id: string): User | undefined;
   createUser(u: NewUserInput): User;
   updateUser(id: string, patch: UserProfilePatch): User | undefined;
+  /** Como updateUser, mas espera o banco confirmar e lança erro se falhar. */
+  saveUser(id: string, patch: UserProfilePatch): Promise<User | undefined>;
   applyLocalUserPatch(id: string, patch: UserProfilePatch): User | undefined;
   refreshUsers(): Promise<void>;
   // messages

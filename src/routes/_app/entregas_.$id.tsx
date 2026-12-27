@@ -142,7 +142,11 @@ function EntregaDetalhe() {
             )}
             {showChat && !chatTo && !isSelf && (user?.type === "admin" || user?.type === "colaborador") && (
               <Button asChild className={yellow}>
-                <Link to={user.type === "admin" ? "/admin" : "/colaborador"}>
+                <Link
+                  to={user.type === "admin" ? "/admin" : "/colaborador"}
+                  search={{ u: contato.id }}
+                  onClick={saveDraft}
+                >
                   <MessagesSquare className="mr-2 h-4 w-4" /> Falar pelo sistema
                 </Link>
               </Button>

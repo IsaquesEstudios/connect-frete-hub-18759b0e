@@ -46,7 +46,16 @@ export function UserChatPanel({ me, initialContactId }: Props) {
       me.type === "colaborador"
         ? all.filter((u) => (u.type === "empresa" || u.type === "motorista") && u.active !== false)
         : [];
-    const base = admin ? [admin, ...collabs] : collabs;
+    // Outros administradores só aparecem quando já existe conversa com eles.
+    const otherAdmins = all.filter(
+      (u) =>
+        u.type === "admin" &&
+        u.active !== false &&
+        u.id !== admin?.id &&
+        (u.id === initialContactId ||
+          repo.listMessages([me.id, u.id].sort().join("__"), { staffInbox: false }).length > 0),
+    );
+    const base = [...(admin ? [admin] : []), ...otherAdmins, ...collabs];
     const list = [...base, ...clients];
     const lastTs = (uid: string) => {
       const conversationId = [me.id, uid].sort().join("__");
@@ -64,7 +73,7 @@ export function UserChatPanel({ me, initialContactId }: Props) {
       return i === -1 ? Number.MAX_SAFE_INTEGER : i;
     };
     return sorted.sort((a, b) => rank(a.id) - rank(b.id));
-  }, [v, me.id, me.type, pinned]);
+  }, [v, me.id, me.type, pinned, initialContactId]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();

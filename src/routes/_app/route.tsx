@@ -135,9 +135,10 @@ function AppGate() {
   // Presence: keep this user marked online while mounted
   useEffect(() => {
     if (!user) return;
-    repo.setPresence(user.id, true);
-    return () => repo.setPresence(user.id, false);
-  }, [user]);
+    const id = user.id;
+    repo.setPresence(id, true);
+    return () => repo.setPresence(id, false);
+  }, [user?.id]);
 
   void repoVersion;
   if (loading) {

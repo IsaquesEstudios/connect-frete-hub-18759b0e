@@ -6,7 +6,8 @@ const signupProfileSchema = z.object({
   accessToken: z.string().min(1),
   profile: z.object({
     id: z.string().uuid(),
-    type: z.enum(["empresa", "motorista", "colaborador", "admin"]),
+    // Cadastro público: só clientes. Equipe de apoio é criada por createStaffMember.
+    type: z.enum(["empresa", "motorista"]),
     name: z.string().min(1),
     cnpj: z.string().nullable().optional(),
     cpf: z.string().nullable().optional(),
@@ -22,7 +23,6 @@ const signupProfileSchema = z.object({
     nome_fantasia: z.string().nullable().optional(),
     perfil_empresa: z.string().nullable().optional(),
     site_rede_social: z.string().nullable().optional(),
-    active: z.boolean().optional(),
   }),
 });
 
@@ -35,31 +35,53 @@ type ProfileInsertError = {
   hint?: string;
 };
 
-// Calcula o próximo código livre (EMP-0001, MOT-0007, ...) usando a chave de
-// serviço. No navegador o RLS esconde os perfis alheios, então o cálculo
-// client-side sempre começava em 0001 e colidia com códigos já existentes.
-export const nextUserNumber = createServerFn({ method: "POST" })
-  .inputValidator(z.object({ prefix: z.string().min(2).max(8) }))
-  .handler(async ({ data }): Promise<{ seq: number | null }> => {
-    const key = process.env.EXT_SUPABASE_SERVICE_ROLE_KEY;
-    if (!key) return { seq: null };
+/** Grava o perfil reservando o próximo código livre (EMP-0001, MOT-0007, ...). */
+async function insertProfile(
+  serviceKey: string,
+  profile: Record<string, unknown>,
+  prefix: "EMP" | "MOT" | "COL",
+): Promise<ProfileInsertError | null> {
+  const serviceHeaders = {
+    apikey: serviceKey,
+    Authorization: `Bearer ${serviceKey}`,
+    "Content-Type": "application/json",
+  };
 
-    const url =
-      `${EXT_SUPABASE_URL}/rest/v1/profiles` +
-      `?select=user_number&user_number=like.${encodeURIComponent(`${data.prefix}-%`)}` +
-      `&order=user_number.desc&limit=1`;
+  const listResponse = await fetch(
+    `${EXT_SUPABASE_URL}/rest/v1/profiles?select=user_number&user_number=like.${encodeURIComponent(`${prefix}-%`)}&order=user_number.desc&limit=1`,
+    { headers: serviceHeaders },
+  );
+  if (!listResponse.ok) {
+    const error = (await listResponse.json().catch(() => ({}))) as ProfileInsertError;
+    return { ...error, code: error.code ?? `HTTP_${listResponse.status}` };
+  }
 
-    try {
-      const res = await fetch(url, { headers: { apikey: key, Authorization: `Bearer ${key}` } });
-      if (!res.ok) return { seq: null };
-      const rows = (await res.json()) as Array<{ user_number: string }>;
-      const top = rows[0]?.user_number;
-      const n = top ? parseInt(String(top).split("-")[1] || "0", 10) : 0;
-      return { seq: (Number.isFinite(n) ? n : 0) + 1 };
-    } catch {
-      return { seq: null };
-    }
-  });
+  const rows = (await listResponse.json()) as Array<{ user_number?: string }>;
+  const current = Number.parseInt(rows[0]?.user_number?.split("-")[1] ?? "0", 10);
+  let sequence = (Number.isFinite(current) ? current : 0) + 1;
+
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const user_number = `${prefix}-${String(sequence).padStart(4, "0")}`;
+    const insertResponse = await fetch(`${EXT_SUPABASE_URL}/rest/v1/profiles`, {
+      method: "POST",
+      headers: { ...serviceHeaders, Prefer: "return=minimal" },
+      body: JSON.stringify({ ...profile, user_number }),
+    });
+    if (insertResponse.ok) return null;
+
+    const error = (await insertResponse.json().catch(() => ({}))) as ProfileInsertError;
+    const duplicateNumber =
+      error.code === "23505" &&
+      `${error.message ?? ""} ${error.details ?? ""}`.toLowerCase().includes("user_number");
+    if (!duplicateNumber) return { ...error, code: error.code ?? `HTTP_${insertResponse.status}` };
+    sequence += 1;
+  }
+
+  return {
+    code: "23505",
+    message: "Não foi possível reservar um código de usuário após 20 tentativas.",
+  };
+}
 
 /**
  * Creates the profile on the server after verifying that the supplied session
@@ -93,47 +115,70 @@ export const createSignupProfile = createServerFn({ method: "POST" })
       return { error: { code: "USER_MISMATCH", message: "A sessão não pertence ao novo usuário." } };
     }
 
-    const prefix = data.profile.type === "empresa" ? "EMP" : data.profile.type === "motorista" ? "MOT" : data.profile.type === "colaborador" ? "COL" : "ADM";
-    const serviceHeaders = {
-      apikey: serviceKey,
-      Authorization: `Bearer ${serviceKey}`,
-      "Content-Type": "application/json",
-    };
-
-    const listResponse = await fetch(
-      `${EXT_SUPABASE_URL}/rest/v1/profiles?select=user_number&user_number=like.${encodeURIComponent(`${prefix}-%`)}&order=user_number.desc&limit=1`,
-      { headers: serviceHeaders },
+    const error = await insertProfile(
+      serviceKey,
+      data.profile,
+      data.profile.type === "empresa" ? "EMP" : "MOT",
     );
-    if (!listResponse.ok) {
-      const error = (await listResponse.json().catch(() => ({}))) as ProfileInsertError;
-      return { error: { ...error, code: error.code ?? `HTTP_${listResponse.status}` } };
+    return { error };
+  });
+
+/** Cria um login da equipe de apoio. Só o administrador pode chamar. */
+export const createStaffMember = createServerFn({ method: "POST" })
+  .inputValidator(
+    z.object({
+      name: z.string().trim().min(1).max(200),
+      email: z.string().trim().toLowerCase().email("Email inválido."),
+      password: z.string().min(6, "A senha deve ter pelo menos 6 caracteres."),
+      cpf: z.string().nullable(),
+      cnpj: z.string().nullable(),
+    }),
+  )
+  .handler(async ({ data }): Promise<{ error: ProfileInsertError | null }> => {
+    const { requireActiveCaller, requireServiceKey, serviceHeaders } = await import("./caller.server");
+    const key = requireServiceKey();
+    const caller = await requireActiveCaller(key);
+    if (caller.type !== "admin") {
+      throw new Error("Apenas administradores podem criar membros da equipe de apoio.");
     }
-
-    const rows = (await listResponse.json()) as Array<{ user_number?: string }>;
-    const current = Number.parseInt(rows[0]?.user_number?.split("-")[1] ?? "0", 10);
-    let sequence = (Number.isFinite(current) ? current : 0) + 1;
-
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      const user_number = `${prefix}-${String(sequence).padStart(4, "0")}`;
-      const insertResponse = await fetch(`${EXT_SUPABASE_URL}/rest/v1/profiles`, {
-        method: "POST",
-        headers: { ...serviceHeaders, Prefer: "return=minimal" },
-        body: JSON.stringify({ ...data.profile, user_number }),
-      });
-      if (insertResponse.ok) return { error: null };
-
-      const error = (await insertResponse.json().catch(() => ({}))) as ProfileInsertError;
-      const duplicateNumber =
-        error.code === "23505" &&
-        `${error.message ?? ""} ${error.details ?? ""}`.toLowerCase().includes("user_number");
-      if (!duplicateNumber) return { error: { ...error, code: error.code ?? `HTTP_${insertResponse.status}` } };
-      sequence += 1;
-    }
-
-    return {
-      error: {
-        code: "23505",
-        message: "Não foi possível reservar um código de usuário após 20 tentativas.",
-      },
+    const headers = { ...serviceHeaders(key), "Content-Type": "application/json" };
+    const res = await fetch(`${EXT_SUPABASE_URL}/auth/v1/admin/users`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ email: data.email, password: data.password, email_confirm: true }),
+    });
+    const created = (await res.json().catch(() => ({}))) as {
+      id?: string;
+      msg?: string;
+      message?: string;
+      error_code?: string;
     };
+    if (!res.ok || !created.id) {
+      return {
+        error: {
+          code: created.error_code ?? `HTTP_${res.status}`,
+          message: created.msg ?? created.message ?? "Não foi possível criar o login.",
+        },
+      };
+    }
+    const error = await insertProfile(
+      key,
+      {
+        id: created.id,
+        type: "colaborador",
+        name: data.name,
+        cpf: data.cpf,
+        cnpj: data.cnpj,
+        active: true,
+      },
+      "COL",
+    );
+    if (error) {
+      // Desfaz o login para o email não ficar preso sem perfil.
+      await fetch(`${EXT_SUPABASE_URL}/auth/v1/admin/users/${created.id}`, {
+        method: "DELETE",
+        headers,
+      }).catch(() => undefined);
+    }
+    return { error };
   });

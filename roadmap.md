@@ -12,3 +12,7 @@
 - [x] "Equipe de apoio", permissões por criador, cadastro em massa, contatos, filtros com quantidade e no link, ordenação, celular, nova tentativa de login
 - [ ] Usuário roda docs/sql/entregas-lote-contato.sql no banco do site e publica no Coolify
 - [ ] Filtros de chat "Não lidas" / "Pessoas online" (aguardando confirmação)
+## Permissões e conversas (dez/2026)
+- [x] Regras de quem pode criar, editar e excluir contas conferidas no servidor (`src/lib/auth/permissions.ts`)
+- [x] Mensagens enviadas em nome de quem está logado; exclusão de conversa apaga o histórico inteiro
+- [ ] Publicar no Coolify e depois rodar docs/sql/seguranca-permissoes.sql no banco do site

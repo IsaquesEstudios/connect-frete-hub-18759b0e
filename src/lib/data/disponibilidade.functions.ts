@@ -40,10 +40,11 @@ async function requireStaffId(): Promise<string> {
   const authUser = (await userRes.json()) as { id?: string };
   if (!authUser.id) throw new Error("Sessão inválida.");
   const profRes = await fetch(
-    `${EXT_SUPABASE_URL}/rest/v1/profiles?id=eq.${authUser.id}&select=type`,
+    `${EXT_SUPABASE_URL}/rest/v1/profiles?id=eq.${authUser.id}&select=type,active`,
     { headers: apiHeaders(serviceKey()) },
   );
-  const rows = profRes.ok ? ((await profRes.json()) as Array<{ type?: string }>) : [];
+  const rows = profRes.ok ? ((await profRes.json()) as Array<{ type?: string; active?: boolean | null }>) : [];
+  if (rows[0]?.active === false) throw new Error("Sua conta está desativada.");
   const type = rows[0]?.type;
   if (type !== "admin" && type !== "colaborador") {
     throw new Error("Apenas a equipe pode editar as disponibilidades.");

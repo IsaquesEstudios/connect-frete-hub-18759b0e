@@ -25,6 +25,23 @@ function isInvalidRefreshToken(error: unknown): boolean {
   return /refresh_token_not_found|invalid refresh token/i.test(text);
 }
 
+/** Erro da própria sessão (token recusado), e não de conexão. */
+function isSessionError(error: unknown): boolean {
+  if (isInvalidRefreshToken(error)) return true;
+  const e = error as { code?: string; status?: number; message?: string } | null;
+  return e?.status === 401 || /^PGRST30/.test(e?.code ?? "") || /jwt/i.test(e?.message ?? "");
+}
+
+let retryTimer: number | null = null;
+/** Sem conexão ao abrir o site: a sessão continua salva e é carregada assim que der. */
+function retryWhenOnline() {
+  if (retryTimer !== null) return;
+  retryTimer = window.setTimeout(() => {
+    retryTimer = null;
+    refreshCurrentUser().catch(() => retryWhenOnline());
+  }, 5000);
+}
+
 async function clearBrokenSession() {
   try {
     await supabase.auth.signOut({ scope: "local" });
@@ -159,10 +176,10 @@ export async function refreshCurrentUser(): Promise<User | null> {
   let profile: User | null = null;
   try {
     profile = withAuthEmail(await loadProfile(session.user.id, { fresh: true }), session);
-  } catch {
+  } catch (error) {
+    // Queda de internet não é sessão inválida: mantém a pessoa logada.
+    if (!isSessionError(error)) throw error;
     await clearBrokenSession();
-    cachedUser = null;
-    notify();
     return null;
   }
   if (!profile) {
@@ -181,9 +198,9 @@ async function bootstrap() {
       try {
         const profile = withAuthEmail(await loadProfile(session.user.id, { fresh: true }), session);
         await applySessionProfile(profile);
-      } catch {
-        await clearBrokenSession();
-        cachedUser = null;
+      } catch (error) {
+        if (isSessionError(error)) await clearBrokenSession();
+        else retryWhenOnline();
       }
     }
   } catch (error) {
@@ -197,9 +214,8 @@ async function bootstrap() {
       try {
         await applySessionProfile(withAuthEmail(await loadProfile(session.user.id, { fresh: true }), session));
       } catch (error) {
-        if (isInvalidRefreshToken(error)) await clearBrokenSession();
-        else await clearBrokenSession();
-        cachedUser = null;
+        if (isSessionError(error)) await clearBrokenSession();
+        else if (!cachedUser) retryWhenOnline();
       }
     } else cachedUser = null;
     notify();
@@ -214,7 +230,7 @@ export function currentUser(): User | null {
 
 export async function updateCurrentProfile(patch: UserProfilePatch): Promise<User> {
   if (!cachedUser) throw new Error("Usuário não autenticado.");
-  const updated = repo.updateUser(cachedUser.id, patch);
+  const updated = await repo.saveUser(cachedUser.id, patch);
   if (!updated) throw new Error("Perfil não encontrado.");
   cachedUser = updated;
   notify();
@@ -286,41 +302,18 @@ export async function createColaborador(input: {
   documentoTipo?: "cpf" | "cnpj";
   documento?: string;
 }): Promise<void> {
-  // Preserve current admin session — signUp replaces it with the new user's session.
-  const adminSession = await getSessionSafely();
-  const adminUser = cachedUser;
-
-  const { data, error } = await withNetworkRetry(() => supabase.auth.signUp({
-    email: input.email.trim().toLowerCase(),
-    password: input.password,
-    options: { emailRedirectTo: window.location.origin },
-  }));
+  const { createStaffMember } = await import("@/lib/data/user-number.functions");
+  const { error } = await createStaffMember({
+    data: {
+      name: input.name,
+      email: input.email,
+      password: input.password,
+      cpf: input.documentoTipo === "cpf" ? input.documento || null : null,
+      cnpj: input.documentoTipo === "cnpj" ? input.documento || null : null,
+    },
+  });
   if (error) throw new Error(translateAuthError(error));
-  if (!data.user) throw new Error("Não foi possível criar o usuário.");
-
-  if (!data.session?.access_token) throw new Error("Sessão do novo membro da equipe de apoio não foi criada.");
-  const insErr = await insertProfileWithNumber({
-    id: data.user.id,
-    type: "colaborador",
-    name: input.name,
-    // email vive em auth.users
-    cpf: input.documentoTipo === "cpf" ? input.documento || null : null,
-    cnpj: input.documentoTipo === "cnpj" ? input.documento || null : null,
-    active: true,
-  }, data.session.access_token);
-
-
-  // Restore admin session so the current user isn't logged out and redirected.
-  if (adminSession) {
-    await supabase.auth.setSession({
-      access_token: adminSession.access_token,
-      refresh_token: adminSession.refresh_token,
-    });
-    cachedUser = adminUser;
-    notify();
-  }
-
-  if (insErr) throw new Error(`Perfil: ${translateAuthError(insErr)}`);
+  await repo.refreshUsers().catch(() => undefined);
 }
 
 export async function setColaboradorActive(id: string, active: boolean): Promise<void> {
@@ -463,6 +456,8 @@ export async function signup(input: SignupInput): Promise<User> {
 
 export async function logout() {
   await supabase.auth.signOut();
+  // As mensagens rápidas são pessoais: não podem aparecer para o próximo login.
+  window.localStorage.removeItem("quick_replies_cache");
   cachedUser = null;
   notify();
 }

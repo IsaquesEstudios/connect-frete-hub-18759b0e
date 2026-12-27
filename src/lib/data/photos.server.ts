@@ -1,5 +1,6 @@
 import { getRequest } from "@tanstack/react-start/server";
 import { EXT_SUPABASE_URL } from "@/integrations/supabase/external-config";
+import { isStaffType } from "@/lib/auth/permissions";
 
 function apiHeaders(key: string, bearer?: string): Record<string, string> {
   const headers: Record<string, string> = { apikey: key };
@@ -46,14 +47,27 @@ export async function fetchProfilePhotos(): Promise<Record<string, string>> {
   const authUser = (await userRes.json()) as { id?: string };
   if (!authUser.id) return {};
 
-  const res = await fetch(
-    `${EXT_SUPABASE_URL}/rest/v1/profiles?select=id,foto_url&foto_url=not.is.null`,
+  const meRes = await fetch(
+    `${EXT_SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(authUser.id)}&select=type,active`,
     { headers: apiHeaders(key) },
   );
-  if (!res.ok) throw new Error(`Não foi possível carregar as fotos. ${await readError(res)}`.trim());
+  const me = meRes.ok ? ((await meRes.json()) as Array<{ type: string; active: boolean | null }>)[0] : null;
+  if (!me || me.active === false) return {};
+  // Clientes só enxergam a equipe e a si mesmos; a lista completa é só para a equipe.
+  const visible = isStaffType(me.type)
+    ? ""
+    : `&or=(id.eq.${encodeURIComponent(authUser.id)},type.in.(admin,colaborador))`;
 
-  const rows = (await res.json()) as Array<{ id: string; foto_url: string | null }>;
   const map: Record<string, string> = {};
-  for (const row of rows) if (row.foto_url) map[row.id] = row.foto_url;
-  return map;
+  const PAGE = 1000;
+  for (let from = 0; ; from += PAGE) {
+    const res = await fetch(
+      `${EXT_SUPABASE_URL}/rest/v1/profiles?select=id,foto_url&foto_url=not.is.null&order=id.asc${visible}`,
+      { headers: { ...apiHeaders(key), "Range-Unit": "items", Range: `${from}-${from + PAGE - 1}` } },
+    );
+    if (!res.ok) throw new Error(`Não foi possível carregar as fotos. ${await readError(res)}`.trim());
+    const rows = (await res.json()) as Array<{ id: string; foto_url: string | null }>;
+    for (const row of rows) if (row.foto_url) map[row.id] = row.foto_url;
+    if (rows.length < PAGE) return map;
+  }
 }

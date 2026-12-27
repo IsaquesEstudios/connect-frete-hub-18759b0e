@@ -48,12 +48,12 @@ export const setExternalUserActive = createServerFn({ method: "POST" })
     if (!authUser.id) throw new Error("Sessão inválida. Faça login novamente.");
 
     const adminProfileRes = await fetch(
-      `${EXT_SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(authUser.id)}&select=type`,
+      `${EXT_SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(authUser.id)}&select=type,active`,
       { headers: serviceHeaders() },
     );
     if (!adminProfileRes.ok) throw new Error("Não foi possível validar o administrador.");
-    const adminProfiles = (await adminProfileRes.json()) as Array<{ type?: string }>;
-    if (adminProfiles[0]?.type !== "admin") throw new Error("Apenas administradores podem bloquear usuários.");
+    const adminProfiles = (await adminProfileRes.json()) as Array<{ type?: string; active?: boolean | null }>;
+    if (adminProfiles[0]?.type !== "admin" || adminProfiles[0].active === false) throw new Error("Apenas administradores podem bloquear usuários.");
 
     const targetProfileRes = await fetch(
       `${EXT_SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(data.userId)}&select=type`,
